@@ -1,0 +1,39 @@
+meta {
+  name: Set Gas Heat Value
+  type: http
+  seq: 5
+}
+
+put {
+  url: {{baseUrl}}/api/v1/utility-costs/{{utilityCostId}}/heat-value
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "heatValue": 9.45
+  }
+}
+
+docs {
+  Creates or replaces the heat value of a **gas** price month while keeping the
+  price untouched. Works only when the record's `type` is `gas`; other types
+  return **400**. A negative value returns **400**.
+}
+
+tests {
+  test("status is 200, 400 or 404", function() {
+    expect([200, 400, 404]).to.include(res.getStatus())
+  })
+
+  test("returns the cost with the heat value", function() {
+    if (res.getStatus() === 200) {
+      expect(res.getBody().heatValue).to.equal(9.45)
+    }
+  })
+}

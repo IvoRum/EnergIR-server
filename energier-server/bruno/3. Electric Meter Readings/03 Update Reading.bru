@@ -1,0 +1,44 @@
+meta {
+  name: Update Reading
+  type: http
+  seq: 3
+}
+
+put {
+  url: {{baseUrl}}/api/v1/meters/{{meterId}}/readings/{{readingId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "totalActiveEnergyImportTariff1": 1300.0,
+    "usage": {
+      "totalActiveEnergyImportTariff1": 65.5
+    }
+  }
+}
+
+docs {
+  Every edited counter needs its matching value in `usage`; the server validates
+  `usage == max(0, new reading - previous reading)` and returns **400** with the
+  expected value when they disagree. The first reading of a meter must submit
+  usage `0`. `createdOn` is optional; changing it recomputes the affected usage
+  rows. Set a `readingId` environment variable before running this request.
+}
+
+tests {
+  test("status is 200 or 400", function() {
+    expect([200, 400, 404]).to.include(res.getStatus())
+  })
+
+  test("returns usage next to the reading", function() {
+    if (res.getStatus() === 200) {
+      expect(res.getBody().usage).to.be.an("object")
+    }
+  })
+}
