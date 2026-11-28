@@ -34,6 +34,7 @@ public class ElectricMeterService {
     private final ElectricMeterRepository electricMeterRepository;
     private final ElectricMeterEnergyReadingRepository readingRepository;
     private final CompanyRepository companyRepository;
+    private final ElectricMeterEnergyUsageService usageService;
 
     /** All meters belonging to a company. */
     public List<ElectricMeterResponse> getAll(Integer companyId) {
@@ -73,6 +74,11 @@ public class ElectricMeterService {
             return toResponse(existing.get());
         }
 
+        boolean main = Boolean.TRUE.equals(request.getMain());
+        if (main) {
+            clearMain(companyId, null);
+        }
+
         ElectricMeter meter = ElectricMeter.builder()
                 .company(company)
                 .edgeId(request.getEdgeId())
@@ -82,6 +88,7 @@ public class ElectricMeterService {
                 .manufacturer(request.getManufacturer())
                 .model(request.getModel())
                 .active(true)
+                .main(main)
                 .createdOn(Instant.now())
                 .build();
 
@@ -112,12 +119,27 @@ public class ElectricMeterService {
             meter.setActive(request.getActive());
             changed = true;
         }
+        if (request.getMain() != null) {
+            if (request.getMain()) {
+                clearMain(companyId, meter.getId());
+            }
+            meter.setMain(request.getMain());
+            changed = true;
+        }
 
         if (!changed) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No fields to update");
         }
 
         return toResponse(electricMeterRepository.save(meter));
+    }
+
+    /** Clears the main flag on every other meter of the company. */
+    private void clearMain(Integer companyId, Integer exceptId) {
+        electricMeterRepository.findAllByCompany_IdOrderByIdAsc(companyId).stream()
+                .filter(meter -> exceptId == null || !exceptId.equals(meter.getId()))
+                .filter(meter -> Boolean.TRUE.equals(meter.getMain()))
+                .forEach(meter -> meter.setMain(false));
     }
 
     private ElectricMeter findOrThrow(Integer companyId, Integer id) {
@@ -128,6 +150,7 @@ public class ElectricMeterService {
 
     public void delete(Integer companyId, Integer id) {
         ElectricMeter meter = findOrThrow(companyId, id);
+        usageService.deleteForMeter(meter.getId());
         readingRepository.deleteAllByMeter_Id(meter.getId());
         electricMeterRepository.delete(meter);
     }
@@ -148,6 +171,7 @@ public class ElectricMeterService {
                 .manufacturer(meter.getManufacturer())
                 .model(meter.getModel())
                 .active(meter.isActive())
+                .main(Boolean.TRUE.equals(meter.getMain()))
                 .createdOn(meter.getCreatedOn())
                 .latestReading(latest != null ? toReadingResponse(latest) : null)
                 .dailyAverage(trend.dailyAverage())
@@ -214,6 +238,7 @@ public class ElectricMeterService {
                 .totalApparentEnergyTariff1(reading.getTotalApparentEnergyTariff1())
                 .totalApparentEnergyTariff2(reading.getTotalApparentEnergyTariff2())
                 .createdOn(reading.getCreatedOn())
+                .usage(usageService.toResponse(usageService.getOrCompute(reading)))
                 .build();
     }
 }

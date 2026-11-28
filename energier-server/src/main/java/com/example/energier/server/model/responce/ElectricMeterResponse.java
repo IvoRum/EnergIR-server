@@ -23,6 +23,8 @@ public class ElectricMeterResponse {
     private String manufacturer;
     private String model;
     private boolean active;
+    /** True for the company's main meter; only one meter per company can be main. */
+    private boolean main;
     private Instant createdOn;
 
     /** Latest reading for this meter, or null when it has never reported. */

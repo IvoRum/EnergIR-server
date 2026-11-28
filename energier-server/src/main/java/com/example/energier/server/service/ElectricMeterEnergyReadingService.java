@@ -6,6 +6,7 @@ import com.example.energier.server.model.request.UpdateElectricMeterEnergyReadin
 import com.example.energier.server.model.responce.ElectricMeterEnergyReadingResponse;
 import com.example.energier.server.persistence.ElectricMeter;
 import com.example.energier.server.persistence.ElectricMeterEnergyReading;
+import com.example.energier.server.persistence.ElectricMeterEnergyUsageData;
 import com.example.energier.server.repository.ElectricMeterEnergyReadingRepository;
 import com.example.energier.server.repository.DeviceRepository;
 import com.example.energier.server.repository.ElectricMeterRepository;
@@ -30,6 +31,7 @@ public class ElectricMeterEnergyReadingService {
     private final ElectricMeterEnergyReadingRepository readingRepository;
     private final ElectricMeterRepository meterRepository;
     private final DeviceRepository deviceRepository;
+    private final ElectricMeterEnergyUsageService usageService;
 
     public ElectricMeterEnergyReadingResponse create(CreateElectricMeterEnergyReadingRequest request) {        ElectricMeter meter = meterRepository.findByEdgeIdAndEdgeMeterId(request.getEdgeId(), request.getEdgeMeterId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
@@ -60,7 +62,10 @@ public class ElectricMeterEnergyReadingService {
                 .createdOn(createdOn)
                 .build();
 
-        return toResponse(readingRepository.save(reading));
+        ElectricMeterEnergyReading saved = readingRepository.save(reading);
+        usageService.refresh(saved);
+        usageService.refreshNext(saved);
+        return toResponse(saved);
     }
 
     /** Creates a reading entered manually from the dashboard (single kWh value). */
@@ -114,7 +119,8 @@ public class ElectricMeterEnergyReadingService {
                     .totalApparentEnergyTariff2(0)
                     .createdOn(createdOn.minusSeconds(1))
                     .build();
-            readingRepository.save(baseline);
+            ElectricMeterEnergyReading savedBaseline = readingRepository.save(baseline);
+            usageService.refresh(savedBaseline);
         }
 
         double base = latest != null
@@ -137,7 +143,10 @@ public class ElectricMeterEnergyReadingService {
                 .createdOn(createdOn)
                 .build();
 
-        return toResponse(readingRepository.save(reading));
+        ElectricMeterEnergyReading saved = readingRepository.save(reading);
+        usageService.refresh(saved);
+        usageService.refreshNext(saved);
+        return toResponse(saved);
     }
 
     /** Edits one stored reading. Null fields keep their stored value. */
@@ -175,7 +184,20 @@ public class ElectricMeterEnergyReadingService {
             reading.setTotalApparentEnergyTariff2(request.getTotalApparentEnergyTariff2());
         if (request.getCreatedOn() != null) reading.setCreatedOn(request.getCreatedOn());
 
-        return toResponse(readingRepository.save(reading));
+        // The usage values come from the client and must match the actual
+        // difference to the previous reading (first reading: 0).
+        usageService.validateUpdate(reading, request);
+
+        boolean timestampChanged = request.getCreatedOn() != null;
+
+        ElectricMeterEnergyReading saved = readingRepository.save(reading);
+        if (timestampChanged) {
+            usageService.refreshAll(meter.getId());
+        } else {
+            usageService.refresh(saved);
+            usageService.refreshNext(saved);
+        }
+        return toResponse(saved);
     }
 
     /** Removes one stored reading. */
@@ -185,7 +207,20 @@ public class ElectricMeterEnergyReadingService {
                         HttpStatus.NOT_FOUND, "Meter with id " + meterId + " not found"));
         ElectricMeterEnergyReading reading = readingRepository.findByIdAndMeter_Id(readingId, meter.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reading not found"));
+
+        // Deleting a reading changes the usage of the reading that followed it.
+        ElectricMeterEnergyReading next = readingRepository
+                .findFirstByMeter_IdAndCreatedOnGreaterThanOrderByCreatedOnAsc(
+                        meter.getId(), reading.getCreatedOn())
+                .orElse(null);
+
+        usageService.deleteFor(reading);
         readingRepository.delete(reading);
+        readingRepository.flush();
+
+        if (next != null) {
+            usageService.refresh(next);
+        }
     }
 
     private double toKwh(double value, String unit) {
@@ -207,19 +242,30 @@ public class ElectricMeterEnergyReadingService {
                 });
     }
 
-    public List<ElectricMeterEnergyReadingResponse> getHistory(Integer meterId, Instant since, int limit) {        if (!meterRepository.existsById(meterId)) {
+    public List<ElectricMeterEnergyReadingResponse> getHistory(Integer meterId, Instant since, int limit) {
+        if (!meterRepository.existsById(meterId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Meter with id " + meterId + " not found");
         }
 
         Instant from = since != null ? since : Instant.EPOCH;
-        return readingRepository
-                .findByMeter_IdAndCreatedOnGreaterThanEqualOrderByIdAsc(meterId, from, PageRequest.of(0, limit))
-                .stream()
-                .map(this::toResponse)
+        List<ElectricMeterEnergyReading> readings = readingRepository
+                .findByMeter_IdAndCreatedOnGreaterThanEqualOrderByIdAsc(meterId, from, PageRequest.of(0, limit));
+
+        var usageByReading = usageService.ensureFor(readings);
+
+        return readings.stream()
+                .map(reading -> toResponse(reading, usageByReading.get(reading.getId())))
                 .toList();
     }
 
     private ElectricMeterEnergyReadingResponse toResponse(ElectricMeterEnergyReading reading) {
+        return toResponse(reading, usageService.getOrCompute(reading));
+    }
+
+    private ElectricMeterEnergyReadingResponse toResponse(
+            ElectricMeterEnergyReading reading,
+            ElectricMeterEnergyUsageData usage
+    ) {
         return ElectricMeterEnergyReadingResponse.builder()
                 .id(reading.getId())
                 .meterId(reading.getMeter().getId())
@@ -234,6 +280,7 @@ public class ElectricMeterEnergyReadingService {
                 .totalApparentEnergyTariff1(reading.getTotalApparentEnergyTariff1())
                 .totalApparentEnergyTariff2(reading.getTotalApparentEnergyTariff2())
                 .createdOn(reading.getCreatedOn())
+                .usage(usageService.toResponse(usage))
                 .build();
     }
 }

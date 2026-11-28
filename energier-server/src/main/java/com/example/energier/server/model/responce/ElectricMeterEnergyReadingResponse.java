@@ -25,4 +25,10 @@ public class ElectricMeterEnergyReadingResponse {
     private double totalApparentEnergyTariff1;
     private double totalApparentEnergyTariff2;
     private Instant createdOn;
+
+    /**
+     * Energy used since the previous reading, calculated and stored in
+     * `electric_meter_energy_usage_data`. All zero on the first reading.
+     */
+    private ElectricMeterEnergyUsageResponse usage;
 }

@@ -16,4 +16,5 @@ public class CreateElectricMeterRequest {
     private String name;
     private String manufacturer;
     private String model;
+    private Boolean main;
 }

@@ -56,6 +56,7 @@ public class ReportResponse {
         private double totalReactiveEnergyExportTariff2;
         private double totalApparentEnergyTariff1;
         private double totalApparentEnergyTariff2;
+        private ElectricMeterEnergyUsageResponse usage;
     }
 
     @Data

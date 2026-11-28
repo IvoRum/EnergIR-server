@@ -2,6 +2,7 @@ package com.example.energier.server.config;
 
 import com.example.energier.server.filter.JwtAuthFilter;
 import com.example.energier.server.repository.UserRepository;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -47,6 +48,17 @@ public class SecurityConfig {
                 .permitAll().anyRequest().authenticated();
         http
                 .authenticationProvider(authenticationProvider());
+        // Missing or invalid credentials are an authentication problem (401),
+        // not an authorization problem (403), so the web client can clear the
+        // expired session and send the user back to the login screen.
+        http
+                .exceptionHandling(exception -> exception.authenticationEntryPoint((request, response, authException) -> {
+                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    response.setContentType("application/json");
+                    response.getWriter().write(
+                            "{\"status\":401,\"error\":\"Unauthorized\",\"message\":\"Authentication required\"}"
+                    );
+                }));
         http
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
 

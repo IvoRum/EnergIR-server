@@ -15,4 +15,5 @@ public class UpdateElectricMeterRequest {
     private String manufacturer;
     private String model;
     private Boolean active;
+    private Boolean main;
 }

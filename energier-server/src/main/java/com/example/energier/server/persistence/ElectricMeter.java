@@ -48,6 +48,13 @@ public class ElectricMeter {
     @Column(nullable = false)
     private boolean active;
 
+    /**
+     * The company's main meter. At most one meter per company is flagged as
+     * main; setting a meter as main clears the flag on the company's others.
+     */
+    @Column(name = "main")
+    private Boolean main;
+
     /** Soft delete: archived meters keep their readings but leave the active list. */
     @Column(name = "archived")
     private Boolean archived;
