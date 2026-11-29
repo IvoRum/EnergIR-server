@@ -4,6 +4,7 @@ import com.example.energier.server.model.request.CreateElectricMeterRequest;
 import com.example.energier.server.model.request.SetElectricMeterCoefficientRequest;
 import com.example.energier.server.model.request.UpdateElectricMeterRequest;
 import com.example.energier.server.model.responce.ElectricMeterResponse;
+import com.example.energier.server.model.responce.ElectricMeterTotalEnergyResponse;
 import com.example.energier.server.service.CompanyService;
 import com.example.energier.server.service.ElectricMeterService;
 import lombok.RequiredArgsConstructor;
@@ -33,6 +34,22 @@ public class ElectricMeterController {
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(electricMeterService.getAll(companyId, archived));
+    }
+
+    /**
+     * Total energy card: for the requested month (default: current month),
+     * the main meter's daily usage when a main meter exists, otherwise the sum
+     * of every active meter; the monthly total is multiplied by the
+     * electricity unit price.
+     */
+    @GetMapping("/total-energy")
+    public ResponseEntity<ElectricMeterTotalEnergyResponse> getTotalEnergy(
+            Authentication authentication,
+            @RequestParam(name = "year", required = false) Integer year,
+            @RequestParam(name = "month", required = false) Integer month
+    ) {
+        Integer companyId = companyService.requireCompanyId(authentication.getName());
+        return ResponseEntity.ok(electricMeterService.getTotalEnergy(companyId, year, month));
     }
 
     @GetMapping("/{id}")

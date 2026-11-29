@@ -9,20 +9,25 @@ import com.example.energier.server.model.request.UpdateGasReadingRequest;
 import com.example.energier.server.model.responce.GasGroupResponse;
 import com.example.energier.server.model.responce.GasMeterResponse;
 import com.example.energier.server.model.responce.GasReadingResponse;
+import com.example.energier.server.model.responce.GasTotalEnergyResponse;
 import com.example.energier.server.persistence.Company;
 import com.example.energier.server.persistence.GasGroup;
 import com.example.energier.server.persistence.GasMeter;
 import com.example.energier.server.persistence.GasReading;
+import com.example.energier.server.persistence.UtilityCost;
 import com.example.energier.server.repository.CompanyRepository;
 import com.example.energier.server.repository.GasGroupRepository;
 import com.example.energier.server.repository.GasMeterRepository;
 import com.example.energier.server.repository.GasReadingRepository;
+import com.example.energier.server.repository.UtilityCostRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -32,7 +37,9 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @Transactional
@@ -43,6 +50,7 @@ public class GasService {
     private final GasGroupRepository groupRepository;
     private final GasReadingRepository readingRepository;
     private final CompanyRepository companyRepository;
+    private final UtilityCostRepository utilityCostRepository;
 
     public List<GasMeterResponse> getAll(Integer companyId) {
         return getAll(companyId, false);
@@ -65,6 +73,128 @@ public class GasService {
 
     public GasMeterResponse getById(Integer companyId, Integer id) {
         return toResponse(findMeter(companyId, id));
+    }
+
+    /**
+     * Monthly gas energy and cost, plus the last seven days in MWh.
+     *
+     * <p>Readings are volumes (m³). Energy in MWh is
+     * {@code cubicMeters × heatValue}, using the gas row of the requested
+     * month in {@code energir.utility_cost}. The monthly MWh is multiplied by
+     * that row's unit price (per MWh).</p>
+     *
+     * @param year  calendar year, or null for the current year
+     * @param month 1..12, or null for the current month
+     */
+    public GasTotalEnergyResponse getTotalEnergy(Integer companyId, Integer year, Integer month) {
+        LocalDate today = LocalDate.now();
+        int effectiveYear = year == null ? today.getYear() : requireYear(year);
+        int effectiveMonth = month == null ? today.getMonthValue() : requireMonth(month);
+        ZoneId zone = ZoneId.systemDefault();
+
+        LocalDate firstDay = LocalDate.of(effectiveYear, effectiveMonth, 1);
+        LocalDate lastDay = firstDay.withDayOfMonth(firstDay.lengthOfMonth());
+        Instant monthFrom = firstDay.atStartOfDay(zone).toInstant();
+        Instant monthTo = lastDay.plusDays(1).atStartOfDay(zone).toInstant();
+
+        List<GasMeter> meters = meterRepository.findAllByCompany_IdOrderByIdAsc(companyId).stream()
+                .filter(meter -> !Boolean.TRUE.equals(meter.getArchived()))
+                .toList();
+
+        double monthlyCubicMeters = 0.0;
+        int contributing = 0;
+        for (GasMeter meter : meters) {
+            List<GasReading> readings = readingRepository
+                    .findByMeter_IdAndRecordedOnGreaterThanEqualAndRecordedOnLessThanOrderByRecordedOnAsc(
+                            meter.getId(), monthFrom, monthTo);
+            if (!readings.isEmpty()) {
+                contributing++;
+            }
+            for (GasReading reading : readings) {
+                monthlyCubicMeters += reading.getValue();
+            }
+        }
+
+        UtilityCost gasCost = utilityCostRepository
+                .findByCompany_IdAndTypeAndYearAndMonth(
+                        companyId, "gas", effectiveYear, effectiveMonth)
+                .orElse(null);
+        Double heatValue = gasCost == null ? null : gasCost.getHeatValue();
+        Double monthlyMwh = heatValue == null
+                ? null
+                : round(monthlyCubicMeters * heatValue, 3);
+
+        // Last seven days, ending today, in MWh.
+        LocalDate weekStart = today.minusDays(6);
+        Instant weekFrom = weekStart.atStartOfDay(zone).toInstant();
+        Instant weekTo = today.plusDays(1).atStartOfDay(zone).toInstant();
+
+        Map<LocalDate, Double> byDay = new LinkedHashMap<>();
+        for (int day = 0; day < 7; day++) {
+            byDay.put(weekStart.plusDays(day), 0.0);
+        }
+
+        for (GasMeter meter : meters) {
+            List<GasReading> readings = readingRepository
+                    .findByMeter_IdAndRecordedOnGreaterThanEqualAndRecordedOnLessThanOrderByRecordedOnAsc(
+                            meter.getId(), weekFrom, weekTo);
+            for (GasReading reading : readings) {
+                LocalDate day = reading.getRecordedOn().atZone(zone).toLocalDate();
+                byDay.merge(day, reading.getValue(), Double::sum);
+            }
+        }
+
+        List<GasTotalEnergyResponse.WeeklyUsage> weekly = new ArrayList<>(7);
+        List<Double> weeklyUsageMwh = new ArrayList<>(7);
+        for (Map.Entry<LocalDate, Double> entry : byDay.entrySet()) {
+            double cubicMeters = entry.getValue();
+            Double mwh = heatValue == null ? null : round(cubicMeters * heatValue, 3);
+            weekly.add(GasTotalEnergyResponse.WeeklyUsage.builder()
+                    .date(entry.getKey().toString())
+                    .cubicMeters(cubicMeters)
+                    .mwh(mwh)
+                    .build());
+            weeklyUsageMwh.add(mwh);
+        }
+
+        BigDecimal unitPrice = gasCost == null ? null : gasCost.getUnitPrice();
+        BigDecimal cost = (monthlyMwh == null || unitPrice == null)
+                ? null
+                : BigDecimal.valueOf(monthlyMwh).multiply(unitPrice).setScale(2, RoundingMode.HALF_UP);
+
+        return GasTotalEnergyResponse.builder()
+                .year(effectiveYear)
+                .month(effectiveMonth)
+                .unit("MWh")
+                .heatValue(heatValue)
+                .meterCount(contributing)
+                .monthlyTotalCubicMeters(monthlyCubicMeters)
+                .monthlyTotalMwh(monthlyMwh)
+                .weeklyUsageMwh(weeklyUsageMwh)
+                .weekly(weekly)
+                .unitPrice(unitPrice)
+                .cost(cost)
+                .build();
+    }
+
+    private int requireYear(Integer year) {
+        if (year < 1900 || year > 2100) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "year must be between 1900 and 2100");
+        }
+        return year;
+    }
+
+    private int requireMonth(Integer month) {
+        if (month < 1 || month > 12) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "month must be between 1 and 12");
+        }
+        return month;
+    }
+
+    private double round(double value, int decimals) {
+        return BigDecimal.valueOf(value).setScale(decimals, RoundingMode.HALF_UP).doubleValue();
     }
 
     public GasMeterResponse create(Integer companyId, CreateGasMeterRequest request) {
