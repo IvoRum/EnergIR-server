@@ -37,13 +37,19 @@ public class ElectricMeterController {
     }
 
     /**
-     * Total energy card: the main meter's latest usage when a main meter
-     * exists, otherwise the sum of every active meter's latest usage.
+     * Total energy card: for the requested month (default: current month),
+     * the main meter's daily usage when a main meter exists, otherwise the sum
+     * of every active meter; the monthly total is multiplied by the
+     * electricity unit price.
      */
     @GetMapping("/total-energy")
-    public ResponseEntity<ElectricMeterTotalEnergyResponse> getTotalEnergy(Authentication authentication) {
+    public ResponseEntity<ElectricMeterTotalEnergyResponse> getTotalEnergy(
+            Authentication authentication,
+            @RequestParam(name = "year", required = false) Integer year,
+            @RequestParam(name = "month", required = false) Integer month
+    ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
-        return ResponseEntity.ok(electricMeterService.getTotalEnergy(companyId));
+        return ResponseEntity.ok(electricMeterService.getTotalEnergy(companyId, year, month));
     }
 
     @GetMapping("/{id}")

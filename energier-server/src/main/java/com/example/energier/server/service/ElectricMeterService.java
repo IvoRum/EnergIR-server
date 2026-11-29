@@ -11,23 +11,29 @@ import com.example.energier.server.persistence.Company;
 import com.example.energier.server.persistence.ElectricMeter;
 import com.example.energier.server.persistence.ElectricMeterEnergyReading;
 import com.example.energier.server.persistence.ElectricMeterEnergyUsageData;
+import com.example.energier.server.persistence.UtilityCost;
 import com.example.energier.server.repository.CompanyRepository;
 import com.example.energier.server.repository.ElectricMeterEnergyReadingRepository;
 import com.example.energier.server.repository.ElectricMeterRepository;
+import com.example.energier.server.repository.UtilityCostRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.TextStyle;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 @Service
 @Transactional
@@ -38,6 +44,7 @@ public class ElectricMeterService {
     private final ElectricMeterEnergyReadingRepository readingRepository;
     private final CompanyRepository companyRepository;
     private final ElectricMeterEnergyUsageService usageService;
+    private final UtilityCostRepository utilityCostRepository;
 
     /** All meters belonging to a company. */
     public List<ElectricMeterResponse> getAll(Integer companyId) {
@@ -67,13 +74,27 @@ public class ElectricMeterService {
     }
 
     /**
-     * Total electric usage for the company.
+     * Monthly total energy for the company.
      *
-     * <p>If the company has a main meter (and it is not archived), its latest
-     * usage is the total. Otherwise the latest usage of every active meter is
-     * summed. Coefficients are already applied by the usage service.</p>
+     * <p>For every day of the requested month the daily total is the main
+     * meter's usage when a main meter exists, or the sum of every active
+     * meter's usage otherwise. The daily totals are summed into the monthly
+     * total, then multiplied by that month's electricity unit price.</p>
+     *
+     * @param year  calendar year, or null for the current year
+     * @param month 1..12, or null for the current month
      */
-    public ElectricMeterTotalEnergyResponse getTotalEnergy(Integer companyId) {
+    public ElectricMeterTotalEnergyResponse getTotalEnergy(Integer companyId, Integer year, Integer month) {
+        LocalDate today = LocalDate.now();
+        int effectiveYear = year == null ? today.getYear() : requireYear(year);
+        int effectiveMonth = month == null ? today.getMonthValue() : requireMonth(month);
+
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate firstDay = LocalDate.of(effectiveYear, effectiveMonth, 1);
+        LocalDate lastDay = firstDay.withDayOfMonth(firstDay.lengthOfMonth());
+        Instant from = firstDay.atStartOfDay(zone).toInstant();
+        Instant to = lastDay.plusDays(1).atStartOfDay(zone).toInstant();
+
         List<ElectricMeter> meters = electricMeterRepository
                 .findAllByCompany_IdOrderByIdAsc(companyId).stream()
                 .filter(meter -> !Boolean.TRUE.equals(meter.getArchived()))
@@ -84,49 +105,109 @@ public class ElectricMeterService {
                 .findFirst()
                 .orElse(null);
 
-        if (main != null) {
-            ElectricMeterEnergyUsageData usage = latestUsage(main);
-            return ElectricMeterTotalEnergyResponse.builder()
-                    .meterId(main.getId())
-                    .source("main")
-                    .meterCount(usage == null ? 0 : 1)
-                    .lastReadingOn(usage == null ? null : usage.getCreatedOn())
-                    .usage(usage == null
-                            ? zeroUsage()
-                            : usageService.toResponse(usage))
-                    .build();
+        List<ElectricMeter> selected = main != null ? List.of(main) : meters;
+
+        Map<LocalDate, ElectricMeterEnergyUsageResponse> byDay = new LinkedHashMap<>();
+        for (LocalDate day = firstDay; !day.isAfter(lastDay); day = day.plusDays(1)) {
+            byDay.put(day, zeroUsage());
         }
 
-        ElectricMeterEnergyUsageResponse total = zeroUsage();
         int contributing = 0;
         Instant lastReadingOn = null;
 
-        for (ElectricMeter meter : meters) {
-            ElectricMeterEnergyUsageData usage = latestUsage(meter);
-            if (usage == null) {
+        for (ElectricMeter meter : selected) {
+            List<ElectricMeterEnergyReading> readings = readingRepository
+                    .findByMeter_IdAndCreatedOnGreaterThanEqualAndCreatedOnLessThanOrderByCreatedOnAsc(
+                            meter.getId(), from, to);
+            if (readings.isEmpty()) {
                 continue;
             }
             contributing++;
-            add(total, usageService.toResponse(usage));
-            if (lastReadingOn == null || usage.getCreatedOn().isAfter(lastReadingOn)) {
-                lastReadingOn = usage.getCreatedOn();
+
+            Map<Long, ElectricMeterEnergyUsageData> usageByReading = usageService.ensureFor(readings);
+            for (ElectricMeterEnergyReading reading : readings) {
+                ElectricMeterEnergyUsageData usage = usageByReading.get(reading.getId());
+                if (usage == null) {
+                    continue;
+                }
+                LocalDate day = reading.getCreatedOn().atZone(zone).toLocalDate();
+                add(byDay.get(day), usageService.toResponse(usage));
+                if (lastReadingOn == null || reading.getCreatedOn().isAfter(lastReadingOn)) {
+                    lastReadingOn = reading.getCreatedOn();
+                }
             }
         }
 
+        ElectricMeterEnergyUsageResponse totalUsage = zeroUsage();
+        List<ElectricMeterTotalEnergyResponse.DailyEnergy> daily = new ArrayList<>(byDay.size());
+        for (Map.Entry<LocalDate, ElectricMeterEnergyUsageResponse> entry : byDay.entrySet()) {
+            ElectricMeterEnergyUsageResponse dailyUsage = entry.getValue();
+            add(totalUsage, dailyUsage);
+            double dailyImport = activeImport(dailyUsage);
+            daily.add(ElectricMeterTotalEnergyResponse.DailyEnergy.builder()
+                    .date(entry.getKey().toString())
+                    .usage(dailyUsage)
+                    .totalActiveImport(dailyImport)
+                    .totalKwh(toKwh(dailyImport))
+                    .build());
+        }
+
+        double totalActiveImport = activeImport(totalUsage);
+        double totalKwh = toKwh(totalActiveImport);
+
+        BigDecimal unitPrice = utilityCostRepository
+                .findByCompany_IdAndTypeAndYearAndMonth(companyId, "electricity", effectiveYear, effectiveMonth)
+                .map(UtilityCost::getUnitPrice)
+                .orElse(null);
+        BigDecimal cost = unitPrice == null
+                ? null
+                : BigDecimal.valueOf(totalKwh).multiply(unitPrice).setScale(2, RoundingMode.HALF_UP);
+
         return ElectricMeterTotalEnergyResponse.builder()
-                .meterId(null)
-                .source("sum")
+                .year(effectiveYear)
+                .month(effectiveMonth)
+                .source(main != null ? "main" : "sum")
+                .meterId(main != null ? main.getId() : null)
                 .meterCount(contributing)
                 .lastReadingOn(lastReadingOn)
-                .usage(total)
+                .daily(daily)
+                .usage(totalUsage)
+                .totalActiveImport(totalActiveImport)
+                .totalKwh(totalKwh)
+                .unit("kWh")
+                .unitPrice(unitPrice)
+                .cost(cost)
                 .build();
     }
 
-    /** Latest reading's usage row for a meter, or null when it has no readings. */
-    private ElectricMeterEnergyUsageData latestUsage(ElectricMeter meter) {
-        return readingRepository.findFirstByMeter_IdOrderByCreatedOnDesc(meter.getId())
-                .map(usageService::getOrCompute)
-                .orElse(null);
+    private int requireYear(Integer year) {
+        if (year < 1900 || year > 2100) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "year must be between 1900 and 2100");
+        }
+        return year;
+    }
+
+    private int requireMonth(Integer month) {
+        if (month < 1 || month > 12) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "month must be between 1 and 12");
+        }
+        return month;
+    }
+
+    /** Total active import (both tariffs) of a usage snapshot, in watts. */
+    private double activeImport(ElectricMeterEnergyUsageResponse usage) {
+        return usage.getTotalActiveEnergyImportTariff1() + usage.getTotalActiveEnergyImportTariff2();
+    }
+
+    /** Stored counters are watt-like units; the UI/cost calculation uses kWh. */
+    private double toKwh(double storedValue) {
+        return round(storedValue / 1000.0, 3);
+    }
+
+    private double round(double value, int decimals) {
+        return BigDecimal.valueOf(value).setScale(decimals, RoundingMode.HALF_UP).doubleValue();
     }
 
     private ElectricMeterEnergyUsageResponse zeroUsage() {
