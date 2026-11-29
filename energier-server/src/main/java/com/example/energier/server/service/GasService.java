@@ -78,10 +78,10 @@ public class GasService {
     /**
      * Monthly gas energy and cost, plus the last seven days in MWh.
      *
-     * <p>Readings are volumes (m³). Energy in MWh is
-     * {@code cubicMeters × heatValue}, using the gas row of the requested
-     * month in {@code energir.utility_cost}. The monthly MWh is multiplied by
-     * that row's unit price (per MWh).</p>
+     * <p>Readings are volumes (m³). The heat value is kWh/m³, so
+     * {@code energy (kWh) = cubicMeters × heatValue} and the MWh total is that
+     * value divided by 1000. The monthly MWh is multiplied by the gas row's
+     * unit price (per MWh).</p>
      *
      * @param year  calendar year, or null for the current year
      * @param month 1..12, or null for the current month
@@ -122,7 +122,7 @@ public class GasService {
         Double heatValue = gasCost == null ? null : gasCost.getHeatValue();
         Double monthlyMwh = heatValue == null
                 ? null
-                : round(monthlyCubicMeters * heatValue, 3);
+                : round(monthlyCubicMeters * heatValue / 1000.0, 3);
 
         // Last seven days, ending today, in MWh.
         LocalDate weekStart = today.minusDays(6);
@@ -148,7 +148,9 @@ public class GasService {
         List<Double> weeklyUsageMwh = new ArrayList<>(7);
         for (Map.Entry<LocalDate, Double> entry : byDay.entrySet()) {
             double cubicMeters = entry.getValue();
-            Double mwh = heatValue == null ? null : round(cubicMeters * heatValue, 3);
+            Double mwh = heatValue == null
+                    ? null
+                    : round(cubicMeters * heatValue / 1000.0, 3);
             weekly.add(GasTotalEnergyResponse.WeeklyUsage.builder()
                     .date(entry.getKey().toString())
                     .cubicMeters(cubicMeters)

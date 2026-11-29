@@ -56,7 +56,7 @@ public class UtilityCost {
 
     /**
      * Unit the price applies to: {@code kWh} for electricity, {@code MWh} for
-     * gas (volume × heat value), or one of the company's water units.
+     * gas (volume × heat value ÷ 1000), or one of the company's water units.
      */
     @Column(name = "unit", length = 32)
     private String unit;

@@ -9,8 +9,8 @@ import java.util.List;
 
 /**
  * The units a company can use for monthly utility prices. Electricity is
- * always kWh, gas is always MWh (cubic metres × heat value), and water comes
- * from the units already configured on the company's meters.
+ * always kWh, gas is always MWh (cubic metres × heat value ÷ 1000), and water
+ * comes from the units already configured on the company's meters.
  */
 @Data
 @Builder

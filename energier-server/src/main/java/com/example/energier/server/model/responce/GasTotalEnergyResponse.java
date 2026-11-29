@@ -11,10 +11,9 @@ import java.util.List;
 /**
  * Monthly gas energy and cost.
  *
- * <p>Gas readings are volumes (m³). Energy is
- * {@code cubicMeters × heatValue}, where the heat value is stored per m³ and
- * yields MWh. Cost is the monthly MWh multiplied by that month's gas unit
- * price.</p>
+ * <p>Gas readings are volumes (m³). The heat value is kWh/m³, so
+ * {@code cubicMeters × heatValue} is kWh and is divided by 1000 for MWh.
+ * Cost is the monthly MWh multiplied by that month's gas unit price.</p>
  */
 @Data
 @Builder
@@ -39,7 +38,7 @@ public class GasTotalEnergyResponse {
     /** Total gas volume read in the month, in the meters' volume units. */
     private double monthlyTotalCubicMeters;
 
-    /** {@code monthlyTotalCubicMeters × heatValue}, or null without a heat value. */
+    /** {@code monthlyTotalCubicMeters × heatValue ÷ 1000}, or null without a heat value. */
     private Double monthlyTotalMwh;
 
     /** Last 7 days (oldest first) as MWh values; null entries have no heat value. */
@@ -62,7 +61,7 @@ public class GasTotalEnergyResponse {
         /** yyyy-MM-dd */
         private String date;
         private double cubicMeters;
-        /** {@code cubicMeters × heatValue}, or null without a heat value. */
+        /** {@code cubicMeters × heatValue ÷ 1000}, or null without a heat value. */
         private Double mwh;
     }
 }

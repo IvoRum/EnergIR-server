@@ -35,7 +35,7 @@ public class UtilityCostService {
     private static final int MIN_YEAR = 1900;
     private static final int MAX_YEAR = 2100;
     private static final String ELECTRICITY_UNIT = "kWh";
-    /** Gas is billed by energy: cubic metres × heat value = MWh. */
+    /** Gas is billed by energy: cubic metres × heat value = kWh; ÷ 1000 = MWh. */
     private static final String GAS_UNIT = "MWh";
     private static final List<String> WATER_FALLBACK_UNITS = List.of("liters");
 
