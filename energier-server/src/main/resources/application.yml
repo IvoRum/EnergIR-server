@@ -27,6 +27,16 @@ spring:
     # Required. No default in the repo — see deploy/energir.env.example.
     jwtSecret: ${JWT_SECRET}
     jwtExpirationMs: ${JWT_EXPIRATION_MS:36000000}
+    # Banner uploads are stored in Postgres; reject images above this size (5 MB).
+    banner:
+      max-size-bytes: ${BANNER_MAX_SIZE_BYTES:5242880}
+
+  servlet:
+    multipart:
+      # Leave headroom over app.banner.max-size-bytes so the service can return
+      # a readable 413 instead of Spring failing while parsing the request.
+      max-file-size: ${MULTIPART_MAX_FILE_SIZE:10MB}
+      max-request-size: ${MULTIPART_MAX_REQUEST_SIZE:12MB}
 
   # Mongo is currently unused: TerraLogger builds its own client from MONGODB_URI.
   # Without this, Spring autoconfigures a client pointed at localhost:27017 and a monitor

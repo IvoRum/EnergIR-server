@@ -21,6 +21,8 @@ public class ProductResponse {
     private double dailyAverage;
     /** yyyy-MM-dd */
     private boolean archived;
+    /** Relative URL of the product banner image, or null when it has none. */
+    private String bannerUrl;
     private String createdAt;
     /** ISO-8601 */
     private String lastUpdated;
