@@ -1,0 +1,26 @@
+meta {
+  name: Delete Utility Cost
+  type: http
+  seq: 4
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/utility-costs/{{utilityCostId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+docs {
+  Deletes one monthly price record. Returns **204** on success, **404** when
+  the id does not belong to the caller's company.
+}
+
+tests {
+  test("status is 204 or 404", function() {
+    expect([204, 404]).to.include(res.getStatus())
+  })
+}

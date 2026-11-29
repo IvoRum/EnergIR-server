@@ -36,6 +36,10 @@ docs {
   The server is idempotent on `(meter, createdOn)`, so re-posting the same
   `createdOn` returns the existing row. The meter must already exist for
   `(edgeId, edgeMeterId)` or this returns **404**.
+
+  The server calculates the usage since the previous reading and stores it in
+  `electric_meter_energy_usage_data`. The response carries it as `usage`
+  (watts; all zero for a meter's first reading).
 }
 
 tests {

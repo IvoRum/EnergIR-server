@@ -22,6 +22,12 @@ params:query {
 docs {
   Returns **oldest first** — there is no "latest" flag. `limit` defaults to
   100 (max 1000). Un-disable `since` to filter by an ISO-8601 instant.
+
+  Every item contains the cumulative reading counters and a `usage` object
+  with the same fields, holding `max(0, this reading - previous reading)` in
+  watts. `usage` is all zero for the first reading. Charts should plot
+  `usage.*` (divide by 1000 for kWh); the reading history table shows both the
+  reading and `usage` side by side.
 }
 
 tests {

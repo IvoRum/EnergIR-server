@@ -1,0 +1,37 @@
+meta {
+  name: Get Utility Costs
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/utility-costs
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+params:query {
+  ~type: electricity
+  ~year: 2026
+}
+
+docs {
+  Returns the authenticated user's company monthly prices, newest first.
+  Optional filters: `type` (electricity | water | gas) and `year`.
+  Each item stores a price per unit (`unitPrice` + `unit`), not a bill total.
+  Un-disable a parameter to use it.
+}
+
+tests {
+  test("status is 200", function() {
+    expect(res.getStatus()).to.equal(200)
+  })
+
+  test("returns an array of costs", function() {
+    expect(res.getBody()).to.be.an("array")
+  })
+}

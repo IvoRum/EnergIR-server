@@ -44,10 +44,16 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
             return;
         }
+        final String jwtToken = authHeader.substring(7);
         final String userEmail;
-        final String jwtToken;
-        jwtToken = authHeader.substring(7);
-        userEmail = jwtUtil.extractUsername(jwtToken);
+        try {
+            userEmail = jwtUtil.extractUsername(jwtToken);
+        } catch (RuntimeException exception) {
+            // Expired, malformed or wrongly signed token: treat the request as
+            // unauthenticated so Spring Security answers 403 instead of 500.
+            filterChain.doFilter(request, response);
+            return;
+        }
 
         if (userEmail != null) {
             var optionalDetails = this.userRepository.findByEmail(userEmail);

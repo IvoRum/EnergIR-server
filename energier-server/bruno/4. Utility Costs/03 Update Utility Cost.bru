@@ -1,0 +1,41 @@
+meta {
+  name: Update Utility Cost
+  type: http
+  seq: 3
+}
+
+put {
+  url: {{baseUrl}}/api/v1/utility-costs/{{utilityCostId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "unitPrice": 0.1025,
+    "heatValue": 9.51
+  }
+}
+
+docs {
+  Partial update: send only the fields that change. Changing `type`, `year` or
+  `month` can collide with an existing record for that period and return **409**.
+  If `type` changes to a type with multiple allowed units, send `unit` too.
+  `heatValue` is gas-only; changing a gas row to electricity or water clears it.
+}
+
+tests {
+  test("status is 200, 404, 400 or 409", function() {
+    expect([200, 404, 400, 409]).to.include(res.getStatus())
+  })
+
+  test("applies the update", function() {
+    if (res.getStatus() === 200) {
+      expect(res.getBody().unitPrice).to.equal(0.1025)
+    }
+  })
+}

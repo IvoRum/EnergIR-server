@@ -1,0 +1,62 @@
+meta {
+  name: Create Utility Cost
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/v1/utility-costs
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "type": "gas",
+    "year": 2026,
+    "month": 11,
+    "unitPrice": 0.0956,
+    "unit": "cubic_meters",
+    "heatValue": 9.45
+  }
+}
+
+script:post-response {
+  const body = res.getBody()
+  if (body && body.id !== undefined) {
+    bru.setEnvVar("utilityCostId", String(body.id))
+  }
+}
+
+docs {
+  `type` is electricity | water | gas, `month` is 1..12, `unitPrice` is a
+  non-negative price per unit rounded to 4 places, and `unit` must be one of
+  the units returned by `GET /api/v1/utility-costs/units`. Only one record per
+  utility type per month is allowed; a duplicate returns **409**.
+
+  `heatValue` (calorific value) is optional and only accepted on gas rows;
+  sending it for electricity or water returns **400**.
+
+  Actual cost is calculated by the client: usage × unitPrice.
+}
+
+tests {
+  test("status is 201 or 409", function() {
+    expect([201, 409]).to.include(res.getStatus())
+  })
+
+  test("returns the stored price", function() {
+    if (res.getStatus() === 201) {
+      const body = res.getBody()
+      expect(body.type).to.equal("gas")
+      expect(body.year).to.equal(2026)
+      expect(body.month).to.equal(11)
+      expect(body.unit).to.equal("cubic_meters")
+      expect(body.heatValue).to.equal(9.45)
+    }
+  })
+}

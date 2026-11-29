@@ -1,6 +1,7 @@
 package com.example.energier.server.service;
 
 import com.example.energier.server.model.responce.ReportResponse;
+import com.example.energier.server.persistence.ElectricMeterEnergyReading;
 import com.example.energier.server.persistence.GasMeter;
 import com.example.energier.server.persistence.GasReading;
 import com.example.energier.server.persistence.ProductionRecord;
@@ -27,12 +28,13 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 @Service
-@Transactional(readOnly = true)
+@Transactional
 @RequiredArgsConstructor
 public class ReportService {
 
     private final ElectricMeterRepository electricMeterRepository;
     private final ElectricMeterEnergyReadingRepository electricReadingRepository;
+    private final ElectricMeterEnergyUsageService usageService;
     private final WaterMeterRepository waterMeterRepository;
     private final WaterReadingRepository waterReadingRepository;
     private final GasMeterRepository gasMeterRepository;
@@ -63,31 +65,39 @@ public class ReportService {
 
     private List<ReportResponse.EnergyMeter> buildEnergy(Integer companyId, Instant from, Instant to) {
         return electricMeterRepository.findAllByCompany_IdOrderByIdAsc(companyId).stream()
-                .map(meter -> ReportResponse.EnergyMeter.builder()
-                        .id(meter.getId())
-                        .name(meter.getName())
-                        .location(meter.getAddress() != null ? String.valueOf(meter.getAddress()) : null)
-                        .groupName(null)
-                        .unit("kWh")
-                        .readings(electricReadingRepository.findByMeter_IdOrderByCreatedOnAsc(meter.getId()).stream()
-                                .filter(reading -> from == null || !reading.getCreatedOn().isBefore(from))
-                                .filter(reading -> to == null || reading.getCreatedOn().isBefore(to))
-                                .map(reading -> ReportResponse.EnergyReading.builder()
-                                        .id(reading.getId())
-                                        .recordedOn(reading.getCreatedOn())
-                                        .totalActiveEnergyImportTariff1(reading.getTotalActiveEnergyImportTariff1())
-                                        .totalActiveEnergyImportTariff2(reading.getTotalActiveEnergyImportTariff2())
-                                        .totalActiveEnergyExportTariff1(reading.getTotalActiveEnergyExportTariff1())
-                                        .totalActiveEnergyExportTariff2(reading.getTotalActiveEnergyExportTariff2())
-                                        .totalReactiveEnergyImportTariff1(reading.getTotalReactiveEnergyImportTariff1())
-                                        .totalReactiveEnergyImportTariff2(reading.getTotalReactiveEnergyImportTariff2())
-                                        .totalReactiveEnergyExportTariff1(reading.getTotalReactiveEnergyExportTariff1())
-                                        .totalReactiveEnergyExportTariff2(reading.getTotalReactiveEnergyExportTariff2())
-                                        .totalApparentEnergyTariff1(reading.getTotalApparentEnergyTariff1())
-                                        .totalApparentEnergyTariff2(reading.getTotalApparentEnergyTariff2())
-                                        .build())
-                                .toList())
-                        .build())
+                .map(meter -> {
+                    List<ElectricMeterEnergyReading> readings =
+                            electricReadingRepository.findByMeter_IdOrderByCreatedOnAsc(meter.getId()).stream()
+                                    .filter(reading -> from == null || !reading.getCreatedOn().isBefore(from))
+                                    .filter(reading -> to == null || reading.getCreatedOn().isBefore(to))
+                                    .toList();
+                    var usageByReading = usageService.ensureFor(readings);
+
+                    return ReportResponse.EnergyMeter.builder()
+                            .id(meter.getId())
+                            .name(meter.getName())
+                            .location(meter.getAddress() != null ? String.valueOf(meter.getAddress()) : null)
+                            .groupName(null)
+                            .unit("kWh")
+                            .readings(readings.stream()
+                                    .map(reading -> ReportResponse.EnergyReading.builder()
+                                            .id(reading.getId())
+                                            .recordedOn(reading.getCreatedOn())
+                                            .totalActiveEnergyImportTariff1(reading.getTotalActiveEnergyImportTariff1())
+                                            .totalActiveEnergyImportTariff2(reading.getTotalActiveEnergyImportTariff2())
+                                            .totalActiveEnergyExportTariff1(reading.getTotalActiveEnergyExportTariff1())
+                                            .totalActiveEnergyExportTariff2(reading.getTotalActiveEnergyExportTariff2())
+                                            .totalReactiveEnergyImportTariff1(reading.getTotalReactiveEnergyImportTariff1())
+                                            .totalReactiveEnergyImportTariff2(reading.getTotalReactiveEnergyImportTariff2())
+                                            .totalReactiveEnergyExportTariff1(reading.getTotalReactiveEnergyExportTariff1())
+                                            .totalReactiveEnergyExportTariff2(reading.getTotalReactiveEnergyExportTariff2())
+                                            .totalApparentEnergyTariff1(reading.getTotalApparentEnergyTariff1())
+                                            .totalApparentEnergyTariff2(reading.getTotalApparentEnergyTariff2())
+                                            .usage(usageService.toResponse(usageByReading.get(reading.getId())))
+                                            .build())
+                                    .toList())
+                            .build();
+                })
                 .toList();
     }
 
