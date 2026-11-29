@@ -146,6 +146,7 @@ public class GasService {
 
         List<GasTotalEnergyResponse.WeeklyUsage> weekly = new ArrayList<>(7);
         List<Double> weeklyUsageMwh = new ArrayList<>(7);
+        List<Double> weeklyUsageCubicMeters = new ArrayList<>(7);
         for (Map.Entry<LocalDate, Double> entry : byDay.entrySet()) {
             double cubicMeters = entry.getValue();
             Double mwh = heatValue == null
@@ -157,6 +158,7 @@ public class GasService {
                     .mwh(mwh)
                     .build());
             weeklyUsageMwh.add(mwh);
+            weeklyUsageCubicMeters.add(cubicMeters);
         }
 
         BigDecimal unitPrice = gasCost == null ? null : gasCost.getUnitPrice();
@@ -173,6 +175,7 @@ public class GasService {
                 .monthlyTotalCubicMeters(monthlyCubicMeters)
                 .monthlyTotalMwh(monthlyMwh)
                 .weeklyUsageMwh(weeklyUsageMwh)
+                .weeklyUsageCubicMeters(weeklyUsageCubicMeters)
                 .weekly(weekly)
                 .unitPrice(unitPrice)
                 .cost(cost)

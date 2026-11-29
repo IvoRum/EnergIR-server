@@ -44,6 +44,9 @@ public class GasTotalEnergyResponse {
     /** Last 7 days (oldest first) as MWh values; null entries have no heat value. */
     private List<Double> weeklyUsageMwh;
 
+    /** Last 7 days (oldest first) as cubic meters, for the volume graph. */
+    private List<Double> weeklyUsageCubicMeters;
+
     /** Last 7 days with dates and volumes, oldest first. */
     private List<WeeklyUsage> weekly;
 

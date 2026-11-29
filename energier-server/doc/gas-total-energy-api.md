@@ -41,6 +41,7 @@ are ignored.
   "monthlyTotalCubicMeters": 1234.5,
   "monthlyTotalMwh": 11.666,
   "weeklyUsageMwh": [0.0, 0.0, 0.113, 0.132, 0.104, 0.123, 0.108],
+  "weeklyUsageCubicMeters": [0.0, 0.0, 12.0, 14.0, 11.0, 13.0, 11.4],
   "weekly": [
     {
       "date": "2026-11-23",
@@ -58,8 +59,9 @@ are ignored.
 | `heatValue` | gas row's kWh/m³ value for the month, or `null` when the row/value is missing |
 | `monthlyTotalCubicMeters` | sum of all gas readings inside the month |
 | `monthlyTotalMwh` | `monthlyTotalCubicMeters × heatValue ÷ 1000`, rounded to 3 decimals, or `null` without a heat value |
-| `weeklyUsageMwh` | 7 values, oldest first, ending today |
-| `weekly` | the same 7 days with dates and m³ volumes |
+| `weeklyUsageMwh` | 7 values, oldest first, ending today, in MWh |
+| `weeklyUsageCubicMeters` | the same 7 days in m³, for the volume graph |
+| `weekly` | the same 7 days with dates and per-day m³/MWh |
 | `unitPrice` | gas price per MWh for the month, or `null` when no gas cost row exists |
 | `cost` | `monthlyTotalMwh × unitPrice`, rounded to 2 decimals, or `null` without price/heat value |
 
