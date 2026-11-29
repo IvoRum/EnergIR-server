@@ -7,10 +7,8 @@ import com.example.energier.server.model.responce.UtilityCostUnitsResponse;
 import com.example.energier.server.persistence.Company;
 import com.example.energier.server.persistence.UtilityCost;
 import com.example.energier.server.repository.CompanyRepository;
-import com.example.energier.server.repository.GasMeterRepository;
 import com.example.energier.server.repository.UtilityCostRepository;
 import com.example.energier.server.repository.WaterMeterRepository;
-import com.example.energier.server.persistence.GasMeter;
 import com.example.energier.server.persistence.WaterMeter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -37,13 +35,13 @@ public class UtilityCostService {
     private static final int MIN_YEAR = 1900;
     private static final int MAX_YEAR = 2100;
     private static final String ELECTRICITY_UNIT = "kWh";
+    /** Gas is billed by energy: cubic metres × heat value = MWh. */
+    private static final String GAS_UNIT = "MWh";
     private static final List<String> WATER_FALLBACK_UNITS = List.of("liters");
-    private static final List<String> GAS_FALLBACK_UNITS = List.of("cubic_meters");
 
     private final UtilityCostRepository costRepository;
     private final CompanyRepository companyRepository;
     private final WaterMeterRepository waterMeterRepository;
-    private final GasMeterRepository gasMeterRepository;
 
     /** Optional type/year filters; both are applied in memory. */
     public List<UtilityCostResponse> getAll(Integer companyId, String type, Integer year) {
@@ -239,6 +237,10 @@ public class UtilityCostService {
      * the company's meters for this utility; arbitrary units are rejected.
      */
     private String requireUnit(Integer companyId, String type, String unit) {
+        if ("gas".equals(type)) {
+            return requireGasUnit(unit);
+        }
+
         List<String> allowed = allowedUnits(companyId, type);
         String normalized = unit == null ? "" : unit.trim();
 
@@ -265,9 +267,23 @@ public class UtilityCostService {
         return switch (type) {
             case "electricity" -> List.of(ELECTRICITY_UNIT);
             case "water" -> waterUnits(companyId);
-            case "gas" -> gasUnits(companyId);
+            case "gas" -> List.of(GAS_UNIT);
             default -> List.of();
         };
+    }
+
+    /**
+     * Gas is billed per MWh. Accept the common spellings of the unit so a
+     * client sending "mW" or "MWh" stores the canonical "MWh".
+     */
+    private String requireGasUnit(String unit) {
+        String normalized = unit == null ? "" : unit.trim();
+        if (normalized.isEmpty()
+                || "mwh".equalsIgnoreCase(normalized)
+                || "mw".equalsIgnoreCase(normalized)) {
+            return GAS_UNIT;
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "unit must be: " + GAS_UNIT);
     }
 
     private List<String> waterUnits(Integer companyId) {
@@ -281,13 +297,7 @@ public class UtilityCostService {
     }
 
     private List<String> gasUnits(Integer companyId) {
-        return distinctUnits(
-                gasMeterRepository.findAllByCompany_IdOrderByIdAsc(companyId).stream()
-                        .filter(meter -> !Boolean.TRUE.equals(meter.getArchived()))
-                        .filter(meter -> "active".equalsIgnoreCase(meter.getStatus()))
-                        .map(GasMeter::getUnit)
-                        .toList(),
-                GAS_FALLBACK_UNITS);
+        return List.of(GAS_UNIT);
     }
 
     private List<String> distinctUnits(List<String> units, List<String> fallback) {

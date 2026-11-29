@@ -55,8 +55,8 @@ public class UtilityCost {
     private BigDecimal unitPrice;
 
     /**
-     * Unit the price applies to. One of the units already configured on the
-     * company's meters for this utility type (electricity is always kWh).
+     * Unit the price applies to: {@code kWh} for electricity, {@code MWh} for
+     * gas (volume × heat value), or one of the company's water units.
      */
     @Column(name = "unit", length = 32)
     private String unit;

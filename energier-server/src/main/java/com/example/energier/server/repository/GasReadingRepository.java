@@ -16,6 +16,9 @@ public interface GasReadingRepository extends JpaRepository<GasReading, Long> {
 
     List<GasReading> findByMeter_IdAndRecordedOnGreaterThanEqualOrderByRecordedOnAsc(Integer meterId, Instant from);
 
+    List<GasReading> findByMeter_IdAndRecordedOnGreaterThanEqualAndRecordedOnLessThanOrderByRecordedOnAsc(
+            Integer meterId, Instant from, Instant to);
+
     Optional<GasReading> findByIdAndMeter_Id(Long id, Integer meterId);
 
     void deleteAllByMeter_Id(Integer meterId);

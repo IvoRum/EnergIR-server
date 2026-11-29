@@ -8,6 +8,7 @@ import com.example.energier.server.model.request.UpdateGasMeterRequest;
 import com.example.energier.server.model.request.UpdateGasReadingRequest;
 import com.example.energier.server.model.responce.GasGroupResponse;
 import com.example.energier.server.model.responce.GasMeterResponse;
+import com.example.energier.server.model.responce.GasTotalEnergyResponse;
 import com.example.energier.server.service.CompanyService;
 import com.example.energier.server.service.GasService;
 import lombok.RequiredArgsConstructor;
@@ -60,6 +61,20 @@ public class GasController {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         gasService.deleteGroup(companyId, id);
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Monthly gas total in MWh (m³ × heat value) plus the last seven days,
+     * and the monthly cost (MWh × gas unit price).
+     */
+    @GetMapping("/total-energy")
+    public ResponseEntity<GasTotalEnergyResponse> getTotalEnergy(
+            Authentication authentication,
+            @RequestParam(name = "year", required = false) Integer year,
+            @RequestParam(name = "month", required = false) Integer month
+    ) {
+        Integer companyId = companyService.requireCompanyId(authentication.getName());
+        return ResponseEntity.ok(gasService.getTotalEnergy(companyId, year, month));
     }
 
     @GetMapping("/{id}")
