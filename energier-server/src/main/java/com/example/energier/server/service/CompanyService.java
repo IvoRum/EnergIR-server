@@ -4,6 +4,8 @@ import com.example.energier.server.model.responce.CompanyResponse;
 import com.example.energier.server.persistence.Company;
 import com.example.energier.server.persistence.User;
 import com.example.energier.server.persistence.UserCompany;
+import com.example.energier.server.repository.BannerRef;
+import com.example.energier.server.repository.BannerRepository;
 import com.example.energier.server.repository.CompanyRepository;
 import com.example.energier.server.repository.UserCompanyRepository;
 import com.example.energier.server.repository.UserRepository;
@@ -34,6 +36,7 @@ public class CompanyService {
     private final CompanyRepository companyRepository;
     private final UserCompanyRepository userCompanyRepository;
     private final UserRepository userRepository;
+    private final BannerRepository bannerRepository;
     private final SecureRandom random = new SecureRandom();
 
     /** Companies the authenticated user is a member of (0 or 1). */
@@ -45,25 +48,15 @@ public class CompanyService {
                 .toList();
     }
 
-    /** The company the user is attached to, or null. */
-    public CompanyResponse getCompanyForUser(String email) {
+    /** The company id the user is attached to; 403 if they have no company yet. */
+    public Integer requireCompanyId(String email) {
         User user = findUser(email);
         return userCompanyRepository.findFirstByUser_IdOrderByIdAsc(user.getId())
-                .map(UserCompany::getCompany)
-                .map(this::toResponse)
-                .orElse(null);
-    }
-
-    /** Company id for the authenticated user; 403 if they have no company yet. */
-    public Integer requireCompanyId(String email) {
-        CompanyResponse company = getCompanyForUser(email);
-        if (company == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "This user is not attached to a company yet"
-            );
-        }
-        return company.getId();
+                .map(userCompany -> userCompany.getCompany().getId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "This user is not attached to a company yet"
+                ));
     }
 
     /** Creates the user's company. Rejected if they already belong to one. */
@@ -117,10 +110,14 @@ public class CompanyService {
     }
 
     private CompanyResponse toResponse(Company company) {
+        BannerRef banner = bannerRepository.findHomeRef(company.getId()).orElse(null);
         return CompanyResponse.builder()
                 .id(company.getId())
                 .name(company.getName())
                 .code(company.getCode())
+                .bannerUrl(banner == null ? null : BannerService.imageUrl(banner.getId()))
+                .bannerPositionX(banner == null ? null : BannerService.positionOrDefault(banner.getPositionX()))
+                .bannerPositionY(banner == null ? null : BannerService.positionOrDefault(banner.getPositionY()))
                 .createdOn(company.getCreatedOn())
                 .build();
     }

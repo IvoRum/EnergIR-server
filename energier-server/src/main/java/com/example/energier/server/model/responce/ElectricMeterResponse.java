@@ -25,6 +25,8 @@ public class ElectricMeterResponse {
     private boolean active;
     /** True for the company's main meter; only one meter per company can be main. */
     private boolean main;
+    /** Usage multiplier configured for this meter, or null when none is set. */
+    private Double coefficient;
     private Instant createdOn;
 
     /** Latest reading for this meter, or null when it has never reported. */

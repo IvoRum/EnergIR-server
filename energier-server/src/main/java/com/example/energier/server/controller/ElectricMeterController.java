@@ -1,6 +1,7 @@
 package com.example.energier.server.controller;
 
 import com.example.energier.server.model.request.CreateElectricMeterRequest;
+import com.example.energier.server.model.request.SetElectricMeterCoefficientRequest;
 import com.example.energier.server.model.request.UpdateElectricMeterRequest;
 import com.example.energier.server.model.responce.ElectricMeterResponse;
 import com.example.energier.server.service.CompanyService;
@@ -71,6 +72,38 @@ public class ElectricMeterController {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         electricMeterService.delete(companyId, id);
         return ResponseEntity.noContent().build();
+    }
+
+    /** Adds the meter's usage coefficient (usage × coefficient is returned to the client). */
+    @PostMapping("/{id}/coefficient")
+    public ResponseEntity<ElectricMeterResponse> addCoefficient(
+            Authentication authentication,
+            @PathVariable Integer id,
+            @RequestBody SetElectricMeterCoefficientRequest request
+    ) {
+        Integer companyId = companyService.requireCompanyId(authentication.getName());
+        return ResponseEntity.ok(electricMeterService.setCoefficient(companyId, id, request.getCoefficient()));
+    }
+
+    /** Edits an existing usage coefficient. */
+    @PutMapping("/{id}/coefficient")
+    public ResponseEntity<ElectricMeterResponse> updateCoefficient(
+            Authentication authentication,
+            @PathVariable Integer id,
+            @RequestBody SetElectricMeterCoefficientRequest request
+    ) {
+        Integer companyId = companyService.requireCompanyId(authentication.getName());
+        return ResponseEntity.ok(electricMeterService.setCoefficient(companyId, id, request.getCoefficient()));
+    }
+
+    /** Removes the coefficient; usage is then returned unchanged. */
+    @DeleteMapping("/{id}/coefficient")
+    public ResponseEntity<ElectricMeterResponse> clearCoefficient(
+            Authentication authentication,
+            @PathVariable Integer id
+    ) {
+        Integer companyId = companyService.requireCompanyId(authentication.getName());
+        return ResponseEntity.ok(electricMeterService.clearCoefficient(companyId, id));
     }
 
     /** Soft delete: keeps the meter and its readings, hides it from the active list. */

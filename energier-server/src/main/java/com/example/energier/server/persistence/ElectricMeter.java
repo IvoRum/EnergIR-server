@@ -59,6 +59,26 @@ public class ElectricMeter {
     @Column(name = "archived")
     private Boolean archived;
 
+    /**
+     * Optional multiplier applied to this meter's usage before it is returned
+     * to the client. Null means no conversion (usage is sent unchanged).
+     */
+    @Column(name = "coefficient")
+    private Double coefficient;
+
     @Column(name = "created_on", nullable = false)
     private Instant createdOn;
+
+    /**
+     * Applies this meter's coefficient to a usage value. Values are rounded to
+     * six decimals so multiplied floats (e.g. 20 × 1.1) do not leak binary
+     * rounding artefacts into the API.
+     */
+    public double applyCoefficient(double value) {
+        return coefficient == null ? value : applyCoefficient(value, coefficient);
+    }
+
+    public static double applyCoefficient(double value, double coefficient) {
+        return Math.round(value * coefficient * 1_000_000d) / 1_000_000d;
+    }
 }

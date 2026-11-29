@@ -134,6 +134,28 @@ public class ElectricMeterService {
         return toResponse(electricMeterRepository.save(meter));
     }
 
+    /** Adds or edits the meter's usage coefficient. */
+    public ElectricMeterResponse setCoefficient(Integer companyId, Integer id, Double coefficient) {
+        if (coefficient == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Coefficient is required");
+        }
+        if (!Double.isFinite(coefficient) || coefficient <= 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Coefficient must be a number greater than zero");
+        }
+
+        ElectricMeter meter = findOrThrow(companyId, id);
+        meter.setCoefficient(coefficient);
+        return toResponse(electricMeterRepository.save(meter));
+    }
+
+    /** Removes the meter's coefficient, so usage is returned unchanged. */
+    public ElectricMeterResponse clearCoefficient(Integer companyId, Integer id) {
+        ElectricMeter meter = findOrThrow(companyId, id);
+        meter.setCoefficient(null);
+        return toResponse(electricMeterRepository.save(meter));
+    }
+
     /** Clears the main flag on every other meter of the company. */
     private void clearMain(Integer companyId, Integer exceptId) {
         electricMeterRepository.findAllByCompany_IdOrderByIdAsc(companyId).stream()
@@ -159,7 +181,7 @@ public class ElectricMeterService {
         List<ElectricMeterEnergyReading> readings =
                 readingRepository.findByMeter_IdOrderByCreatedOnAsc(meter.getId());
         ElectricMeterEnergyReading latest = readings.isEmpty() ? null : readings.get(readings.size() - 1);
-        Trend trend = calculateTrend(readings);
+        Trend trend = calculateTrend(readings, meter);
 
         return ElectricMeterResponse.builder()
                 .id(meter.getId())
@@ -172,6 +194,7 @@ public class ElectricMeterService {
                 .model(meter.getModel())
                 .active(meter.isActive())
                 .main(Boolean.TRUE.equals(meter.getMain()))
+                .coefficient(meter.getCoefficient())
                 .createdOn(meter.getCreatedOn())
                 .latestReading(latest != null ? toReadingResponse(latest) : null)
                 .dailyAverage(trend.dailyAverage())
@@ -179,7 +202,7 @@ public class ElectricMeterService {
                 .build();
     }
 
-    private Trend calculateTrend(List<ElectricMeterEnergyReading> readings) {
+    private Trend calculateTrend(List<ElectricMeterEnergyReading> readings, ElectricMeter meter) {
         ZoneId zone = ZoneId.systemDefault();
         LocalDate today = LocalDate.now(zone);
         double[] weekly = new double[7];
@@ -213,11 +236,11 @@ public class ElectricMeterService {
             weeklyResponse.add(WeeklyConsumptionResponse.builder()
                     .day(date.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.ENGLISH))
                     .date(date.toString())
-                    .consumption(weekly[i])
+                    .consumption(meter.applyCoefficient(weekly[i]))
                     .build());
         }
 
-        return new Trend(last30Days / 30.0, weeklyResponse);
+        return new Trend(meter.applyCoefficient(last30Days / 30.0), weeklyResponse);
     }
 
     private record Trend(double dailyAverage, List<WeeklyConsumptionResponse> weekly) {

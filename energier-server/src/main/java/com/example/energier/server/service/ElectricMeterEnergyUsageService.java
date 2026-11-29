@@ -3,6 +3,7 @@ package com.example.energier.server.service;
 import com.example.energier.server.model.request.ElectricMeterEnergyUsageRequest;
 import com.example.energier.server.model.request.UpdateElectricMeterEnergyReadingRequest;
 import com.example.energier.server.model.responce.ElectricMeterEnergyUsageResponse;
+import com.example.energier.server.persistence.ElectricMeter;
 import com.example.energier.server.persistence.ElectricMeterEnergyReading;
 import com.example.energier.server.persistence.ElectricMeterEnergyUsageData;
 import com.example.energier.server.repository.ElectricMeterEnergyReadingRepository;
@@ -116,8 +117,9 @@ public class ElectricMeterEnergyUsageService {
      *
      * <p>For every counter the caller edits, both the reading and the usage
      * must be present, and the usage must equal
-     * {@code max(0, currentReading - previousReading)}. The candidate reading
-     * must already carry the submitted counter values and timestamp.</p>
+     * {@code max(0, currentReading - previousReading)} multiplied by the
+     * meter's coefficient when one is set. The candidate reading must already
+     * carry the submitted counter values and timestamp.</p>
      */
     public void validateUpdate(
             ElectricMeterEnergyReading candidate,
@@ -134,70 +136,70 @@ public class ElectricMeterEnergyUsageService {
             validateField("totalActiveEnergyImportTariff1",
                     candidate.getTotalActiveEnergyImportTariff1(), previousValue(previous,
                             ElectricMeterEnergyReading::getTotalActiveEnergyImportTariff1),
-                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalActiveEnergyImportTariff1));
+                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalActiveEnergyImportTariff1), candidate.getMeter());
         }
         if (request.getTotalActiveEnergyImportTariff2() != null) {
             anyCounter = true;
             validateField("totalActiveEnergyImportTariff2",
                     candidate.getTotalActiveEnergyImportTariff2(), previousValue(previous,
                             ElectricMeterEnergyReading::getTotalActiveEnergyImportTariff2),
-                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalActiveEnergyImportTariff2));
+                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalActiveEnergyImportTariff2), candidate.getMeter());
         }
         if (request.getTotalActiveEnergyExportTariff1() != null) {
             anyCounter = true;
             validateField("totalActiveEnergyExportTariff1",
                     candidate.getTotalActiveEnergyExportTariff1(), previousValue(previous,
                             ElectricMeterEnergyReading::getTotalActiveEnergyExportTariff1),
-                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalActiveEnergyExportTariff1));
+                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalActiveEnergyExportTariff1), candidate.getMeter());
         }
         if (request.getTotalActiveEnergyExportTariff2() != null) {
             anyCounter = true;
             validateField("totalActiveEnergyExportTariff2",
                     candidate.getTotalActiveEnergyExportTariff2(), previousValue(previous,
                             ElectricMeterEnergyReading::getTotalActiveEnergyExportTariff2),
-                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalActiveEnergyExportTariff2));
+                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalActiveEnergyExportTariff2), candidate.getMeter());
         }
         if (request.getTotalReactiveEnergyImportTariff1() != null) {
             anyCounter = true;
             validateField("totalReactiveEnergyImportTariff1",
                     candidate.getTotalReactiveEnergyImportTariff1(), previousValue(previous,
                             ElectricMeterEnergyReading::getTotalReactiveEnergyImportTariff1),
-                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalReactiveEnergyImportTariff1));
+                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalReactiveEnergyImportTariff1), candidate.getMeter());
         }
         if (request.getTotalReactiveEnergyImportTariff2() != null) {
             anyCounter = true;
             validateField("totalReactiveEnergyImportTariff2",
                     candidate.getTotalReactiveEnergyImportTariff2(), previousValue(previous,
                             ElectricMeterEnergyReading::getTotalReactiveEnergyImportTariff2),
-                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalReactiveEnergyImportTariff2));
+                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalReactiveEnergyImportTariff2), candidate.getMeter());
         }
         if (request.getTotalReactiveEnergyExportTariff1() != null) {
             anyCounter = true;
             validateField("totalReactiveEnergyExportTariff1",
                     candidate.getTotalReactiveEnergyExportTariff1(), previousValue(previous,
                             ElectricMeterEnergyReading::getTotalReactiveEnergyExportTariff1),
-                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalReactiveEnergyExportTariff1));
+                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalReactiveEnergyExportTariff1), candidate.getMeter());
         }
         if (request.getTotalReactiveEnergyExportTariff2() != null) {
             anyCounter = true;
             validateField("totalReactiveEnergyExportTariff2",
                     candidate.getTotalReactiveEnergyExportTariff2(), previousValue(previous,
                             ElectricMeterEnergyReading::getTotalReactiveEnergyExportTariff2),
-                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalReactiveEnergyExportTariff2));
+                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalReactiveEnergyExportTariff2), candidate.getMeter());
         }
         if (request.getTotalApparentEnergyTariff1() != null) {
             anyCounter = true;
             validateField("totalApparentEnergyTariff1",
                     candidate.getTotalApparentEnergyTariff1(), previousValue(previous,
                             ElectricMeterEnergyReading::getTotalApparentEnergyTariff1),
-                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalApparentEnergyTariff1));
+                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalApparentEnergyTariff1), candidate.getMeter());
         }
         if (request.getTotalApparentEnergyTariff2() != null) {
             anyCounter = true;
             validateField("totalApparentEnergyTariff2",
                     candidate.getTotalApparentEnergyTariff2(), previousValue(previous,
                             ElectricMeterEnergyReading::getTotalApparentEnergyTariff2),
-                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalApparentEnergyTariff2));
+                    usageValue(usage, ElectricMeterEnergyUsageRequest::getTotalApparentEnergyTariff2), candidate.getMeter());
         }
 
         // A usage value without its reading value is not a complete edit.
@@ -230,21 +232,33 @@ public class ElectricMeterEnergyUsageService {
     }
 
     public ElectricMeterEnergyUsageResponse toResponse(ElectricMeterEnergyUsageData usage) {
+        ElectricMeter meter = usage.getMeter();
         return ElectricMeterEnergyUsageResponse.builder()
-                .totalActiveEnergyImportTariff1(usage.getTotalActiveEnergyImportTariff1())
-                .totalActiveEnergyImportTariff2(usage.getTotalActiveEnergyImportTariff2())
-                .totalActiveEnergyExportTariff1(usage.getTotalActiveEnergyExportTariff1())
-                .totalActiveEnergyExportTariff2(usage.getTotalActiveEnergyExportTariff2())
-                .totalReactiveEnergyImportTariff1(usage.getTotalReactiveEnergyImportTariff1())
-                .totalReactiveEnergyImportTariff2(usage.getTotalReactiveEnergyImportTariff2())
-                .totalReactiveEnergyExportTariff1(usage.getTotalReactiveEnergyExportTariff1())
-                .totalReactiveEnergyExportTariff2(usage.getTotalReactiveEnergyExportTariff2())
-                .totalApparentEnergyTariff1(usage.getTotalApparentEnergyTariff1())
-                .totalApparentEnergyTariff2(usage.getTotalApparentEnergyTariff2())
+                .totalActiveEnergyImportTariff1(applyCoefficient(meter, usage.getTotalActiveEnergyImportTariff1()))
+                .totalActiveEnergyImportTariff2(applyCoefficient(meter, usage.getTotalActiveEnergyImportTariff2()))
+                .totalActiveEnergyExportTariff1(applyCoefficient(meter, usage.getTotalActiveEnergyExportTariff1()))
+                .totalActiveEnergyExportTariff2(applyCoefficient(meter, usage.getTotalActiveEnergyExportTariff2()))
+                .totalReactiveEnergyImportTariff1(applyCoefficient(meter, usage.getTotalReactiveEnergyImportTariff1()))
+                .totalReactiveEnergyImportTariff2(applyCoefficient(meter, usage.getTotalReactiveEnergyImportTariff2()))
+                .totalReactiveEnergyExportTariff1(applyCoefficient(meter, usage.getTotalReactiveEnergyExportTariff1()))
+                .totalReactiveEnergyExportTariff2(applyCoefficient(meter, usage.getTotalReactiveEnergyExportTariff2()))
+                .totalApparentEnergyTariff1(applyCoefficient(meter, usage.getTotalApparentEnergyTariff1()))
+                .totalApparentEnergyTariff2(applyCoefficient(meter, usage.getTotalApparentEnergyTariff2()))
                 .build();
     }
 
-    private void validateField(String field, double current, Double previous, Double submittedUsage) {
+    /** Usage is returned multiplied by the meter's coefficient; no coefficient means unchanged. */
+    private double applyCoefficient(ElectricMeter meter, double value) {
+        return meter == null ? value : meter.applyCoefficient(value);
+    }
+
+    private void validateField(
+            String field,
+            double current,
+            Double previous,
+            Double submittedUsage,
+            ElectricMeter meter
+    ) {
         if (submittedUsage == null) {
             throw badRequest("Missing usage for " + field + "; send both the reading and its usage");
         }
@@ -252,7 +266,8 @@ public class ElectricMeterEnergyUsageService {
             throw badRequest("Usage for " + field + " cannot be negative");
         }
         // The first reading has no baseline, so its usage is always 0.
-        double expected = previous == null ? 0.0 : Math.max(0.0, current - previous);
+        double rawExpected = previous == null ? 0.0 : Math.max(0.0, current - previous);
+        double expected = meter.applyCoefficient(rawExpected);
         if (Math.abs(submittedUsage - expected) > TOLERANCE) {
             String baseline = previous == null ? "no previous reading" : previous + " W";
             throw badRequest("Invalid usage for " + field + ": expected " + expected
