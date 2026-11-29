@@ -10,12 +10,15 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * Monthly electric usage for a company, following the main-meter rule:
- * when a main meter exists its daily usage is the daily total; otherwise the
- * daily total is the sum of every active meter.
+ * Total energy for the company.
  *
- * <p>The monthly total is the sum of the daily totals, and the cost is the
- * monthly total in kWh multiplied by the electricity unit price for that month.</p>
+ * <p>The root fields are the <b>latest usage snapshot</b> (the card value):
+ * when a main meter exists its latest usage is used, with its coefficient
+ * applied; otherwise the latest usage of every active meter is summed.</p>
+ *
+ * <p>The {@link #monthly} section keeps the calendar-month calculation:
+ * daily totals under the same main-meter rule, summed and multiplied by the
+ * electricity unit price.</p>
  */
 @Data
 @Builder
@@ -23,43 +26,61 @@ import java.util.List;
 @NoArgsConstructor
 public class ElectricMeterTotalEnergyResponse {
 
-    private int year;
-
-    /** 1 (January) .. 12 (December). */
-    private int month;
-
-    /** {@code main} when a main meter supplied the total, {@code sum} otherwise. */
+    /** {@code main} when a main meter supplied the snapshot, {@code sum} otherwise. */
     private String source;
 
-    /** The main meter id, or null when the total is the sum of all meters. */
+    /** The main meter id, or null when the snapshot is a sum. */
     private Integer meterId;
 
-    /** How many meters contributed readings in this month. */
+    /** How many meters contributed a latest reading. */
     private int meterCount;
 
-    /** Timestamp of the most recent contributing reading in the month, or null. */
+    /** Coefficient applied to the main meter's usage, or null for a sum. */
+    private Double coefficient;
+
+    /** Timestamp of the most recent contributing reading, or null. */
     private Instant lastReadingOn;
 
-    /** One entry per calendar day of the month (days without readings are zero). */
-    private List<DailyEnergy> daily;
-
-    /** Sum of the daily usage snapshots, in watts. */
+    /** Latest usage snapshot in watts, with coefficients applied. */
     private ElectricMeterEnergyUsageResponse usage;
 
-    /** Monthly active import (tariff 1 + tariff 2) in watts. */
+    /** Latest active import (tariff 1 + tariff 2) in watts. */
     private double totalActiveImport;
 
-    /** Monthly active import converted to kWh. */
+    /** Latest active import converted to kWh. */
     private double totalKwh;
 
-    /** Unit used for the cost calculation. Always {@code kWh}. */
+    /** Unit used for the kWh values. Always {@code kWh}. */
     private String unit;
 
-    /** Electricity price per kWh for the month, or null when none is configured. */
-    private BigDecimal unitPrice;
+    /** Calendar-month totals and cost, or null when not computed. */
+    private Monthly monthly;
 
-    /** {@code totalKwh × unitPrice}, or null when no price is configured. */
-    private BigDecimal cost;
+    @Data
+    @Builder
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class Monthly {
+        private int year;
+        /** 1 (January) .. 12 (December). */
+        private int month;
+        /** How many meters contributed readings in the month. */
+        private int meterCount;
+        /** Timestamp of the most recent contributing reading in the month, or null. */
+        private Instant lastReadingOn;
+        /** One entry per calendar day of the month (days without readings are zero). */
+        private List<DailyEnergy> daily;
+        /** Sum of the daily usage snapshots, in watts. */
+        private ElectricMeterEnergyUsageResponse usage;
+        /** Monthly active import (tariff 1 + tariff 2) in watts. */
+        private double totalActiveImport;
+        /** Monthly active import converted to kWh. */
+        private double totalKwh;
+        /** Electricity price per kWh for the month, or null when none is configured. */
+        private BigDecimal unitPrice;
+        /** {@code totalKwh × unitPrice}, or null when no price is configured. */
+        private BigDecimal cost;
+    }
 
     @Data
     @Builder

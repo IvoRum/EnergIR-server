@@ -37,10 +37,9 @@ public class ElectricMeterController {
     }
 
     /**
-     * Total energy card: for the requested month (default: current month),
-     * the main meter's daily usage when a main meter exists, otherwise the sum
-     * of every active meter; the monthly total is multiplied by the
-     * electricity unit price.
+     * Total energy card: the latest usage of the main meter when one exists
+     * (with its coefficient), otherwise the sum of every active meter's latest
+     * usage. The response also carries the requested month's totals and cost.
      */
     @GetMapping("/total-energy")
     public ResponseEntity<ElectricMeterTotalEnergyResponse> getTotalEnergy(
