@@ -20,6 +20,9 @@ public class BannerResponse {
     private String contentType;
     private String fileName;
     private long size;
+    /** Focal point percentages used for CSS object-position. */
+    private Double positionX;
+    private Double positionY;
     private Instant createdOn;
     private Instant updatedOn;
 }

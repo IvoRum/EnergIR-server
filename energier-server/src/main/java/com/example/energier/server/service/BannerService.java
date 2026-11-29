@@ -59,6 +59,11 @@ public class BannerService {
         return bannerId == null ? null : IMAGE_URL_PREFIX + bannerId + IMAGE_URL_SUFFIX;
     }
 
+    /** Focal point percentage, defaulting to center (50) when not set. */
+    public static double positionOrDefault(Double value) {
+        return value == null ? 50.0 : value;
+    }
+
     /** Banner metadata for the whole company (product banners and the home banner). */
     @Transactional(readOnly = true)
     public List<BannerResponse> getAll(Integer companyId) {
@@ -83,9 +88,19 @@ public class BannerService {
      *
      * @param productId the product the banner belongs to, or null for the
      *                  company home-page banner
+     * @param positionX focal point X percentage (0–100), or null to keep it
+     * @param positionY focal point Y percentage (0–100), or null to keep it
      */
-    public BannerResponse upload(Integer companyId, Integer productId, MultipartFile file) {
+    public BannerResponse upload(
+            Integer companyId,
+            Integer productId,
+            Double positionX,
+            Double positionY,
+            MultipartFile file
+    ) {
         validateFile(file);
+        validatePosition("positionX", positionX);
+        validatePosition("positionY", positionY);
 
         Product product = productId == null ? null : findProduct(companyId, productId);
         String contentType = resolveContentType(file);
@@ -109,7 +124,31 @@ public class BannerService {
         banner.setContentType(contentType);
         banner.setFileName(cleanFileName(file.getOriginalFilename()));
         banner.setSize(file.getSize());
+        if (positionX != null) banner.setPositionX(positionX);
+        if (positionY != null) banner.setPositionY(positionY);
         banner.setUpdatedOn(now);
+
+        return toResponse(bannerRepository.save(banner));
+    }
+
+    /** Moves the visible focal point of a banner without replacing the image. */
+    public BannerResponse updatePosition(
+            Integer companyId,
+            Integer id,
+            Double positionX,
+            Double positionY
+    ) {
+        if (positionX == null && positionY == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "At least one position value is required");
+        }
+        validatePosition("positionX", positionX);
+        validatePosition("positionY", positionY);
+
+        Banner banner = findBanner(companyId, id);
+        if (positionX != null) banner.setPositionX(positionX);
+        if (positionY != null) banner.setPositionY(positionY);
+        banner.setUpdatedOn(Instant.now());
 
         return toResponse(bannerRepository.save(banner));
     }
@@ -150,6 +189,13 @@ public class BannerService {
             throw new ResponseStatusException(
                     HttpStatus.PAYLOAD_TOO_LARGE,
                     "Banner image must be at most " + (maxSizeBytes / (1024 * 1024)) + " MB");
+        }
+    }
+
+    private void validatePosition(String field, Double value) {
+        if (value != null && (!Double.isFinite(value) || value < 0 || value > 100)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, field + " must be a number between 0 and 100");
         }
     }
 
@@ -198,6 +244,8 @@ public class BannerService {
                 .contentType(banner.getContentType())
                 .fileName(banner.getFileName())
                 .size(banner.getSize())
+                .positionX(positionOrDefault(banner.getPositionX()))
+                .positionY(positionOrDefault(banner.getPositionY()))
                 .createdOn(banner.getCreatedOn())
                 .updatedOn(banner.getUpdatedOn())
                 .build();
@@ -211,6 +259,8 @@ public class BannerService {
                 .contentType(banner.getContentType())
                 .fileName(banner.getFileName())
                 .size(banner.getSize() == null ? 0L : banner.getSize())
+                .positionX(positionOrDefault(banner.getPositionX()))
+                .positionY(positionOrDefault(banner.getPositionY()))
                 .createdOn(banner.getCreatedOn())
                 .updatedOn(banner.getUpdatedOn())
                 .build();

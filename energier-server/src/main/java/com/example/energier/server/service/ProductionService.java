@@ -13,6 +13,7 @@ import com.example.energier.server.persistence.Company;
 import com.example.energier.server.persistence.Product;
 import com.example.energier.server.persistence.ProductGroup;
 import com.example.energier.server.persistence.ProductionRecord;
+import com.example.energier.server.repository.BannerRef;
 import com.example.energier.server.repository.BannerRepository;
 import com.example.energier.server.repository.CompanyRepository;
 import com.example.energier.server.repository.ProductGroupRepository;
@@ -291,6 +292,9 @@ public class ProductionService {
         double dailyAverage = total / days;
 
         Instant lastUpdated = records.isEmpty() ? product.getCreatedOn() : records.get(0).getRecordedOn();
+        BannerRef banner = bannerRepository
+                .findRefByProduct(product.getCompany().getId(), product.getId())
+                .orElse(null);
 
         return ProductResponse.builder()
                 .id(product.getId())
@@ -301,10 +305,9 @@ public class ProductionService {
                 .totalProduced(total)
                 .dailyAverage(dailyAverage)
                 .archived(Boolean.TRUE.equals(product.getArchived()))
-                .bannerUrl(bannerRepository
-                        .findIdByProduct(product.getCompany().getId(), product.getId())
-                        .map(BannerService::imageUrl)
-                        .orElse(null))
+                .bannerUrl(banner == null ? null : BannerService.imageUrl(banner.getId()))
+                .bannerPositionX(banner == null ? null : BannerService.positionOrDefault(banner.getPositionX()))
+                .bannerPositionY(banner == null ? null : BannerService.positionOrDefault(banner.getPositionY()))
                 .createdAt(product.getCreatedOn().atZone(ZoneId.systemDefault()).toLocalDate().toString())
                 .lastUpdated(lastUpdated.toString())
                 .productionData(records.stream().map(this::toRecordResponse).toList())

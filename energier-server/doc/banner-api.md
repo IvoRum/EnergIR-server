@@ -14,6 +14,8 @@ deployment does not need a shared upload folder or an external media service.
 | `contentType` | string | `image/png`, `image/jpeg`, `image/webp` or `image/gif` |
 | `fileName` | string | original file name, used in the download header |
 | `size` | long | image size in bytes |
+| `positionX` | double | focal point X for `object-position`, 0–100 %, default 50 |
+| `positionY` | double | focal point Y for `object-position`, 0–100 %, default 50 |
 | `createdOn` | instant | |
 | `updatedOn` | instant | changes on every replacement |
 
@@ -42,6 +44,8 @@ Metadata for every banner of the company (no image bytes).
     "contentType": "image/png",
     "fileName": "home.png",
     "size": 481233,
+    "positionX": 50.0,
+    "positionY": 30.0,
     "createdOn": 1796000000.0,
     "updatedOn": 1796000000.0
   },
@@ -52,6 +56,8 @@ Metadata for every banner of the company (no image bytes).
     "contentType": "image/jpeg",
     "fileName": "product-3.jpg",
     "size": 90211,
+    "positionX": 50.0,
+    "positionY": 50.0,
     "createdOn": 1796000100.0,
     "updatedOn": 1796000100.0
   }
@@ -70,6 +76,8 @@ Creates or replaces a banner.
 |---|---|---|
 | `file` | yes | the image |
 | `productId` | no | product whose banner is set; omit for the home-page banner |
+| `positionX` | no | focal point X percentage, 0–100 (new banners default to 50) |
+| `positionY` | no | focal point Y percentage, 0–100 (new banners default to 50) |
 
 ```bash
 # Company home-page banner
@@ -86,6 +94,22 @@ curl -X POST http://localhost:8080/api/v1/banners \
 
 Responds `201` with the banner metadata. Posting again for the same product (or
 for the home page) replaces the image and keeps the same banner `id`.
+
+### `PUT /api/v1/banners/{id}/position`
+
+Adjusts the focal point used when the image is cropped into its container,
+without replacing the image. Send one or both axes; omitted axes keep their
+current value. Values are percentages from 0 to 100.
+
+```bash
+curl -X PUT http://localhost:8080/api/v1/banners/7/position \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"positionX": 50, "positionY": 30}'
+```
+
+Responds `200` with the updated banner metadata. Invalid values (outside
+0–100) return `400`.
 
 ### `GET /api/v1/banners/{id}/image`
 
@@ -104,8 +128,13 @@ Deleting a product also deletes its banner.
 
 ## Banner URLs in other responses
 
-`ProductResponse` and `CompanyResponse` now include `bannerUrl`, a relative URL
-(`/api/v1/banners/{id}/image`) or `null` when the target has no banner:
+`ProductResponse` and `CompanyResponse` now include `bannerUrl` plus the focal
+point as `bannerPositionX` / `bannerPositionY` (percentages, or `null` when the
+target has no banner). Render the image with:
+
+```css
+object-position: {bannerPositionX}% {bannerPositionY}%;
+```
 
 ```json
 {
@@ -113,6 +142,8 @@ Deleting a product also deletes its banner.
   "name": "Bottled water",
   "unit": "pieces",
   "bannerUrl": "/api/v1/banners/8/image",
+  "bannerPositionX": 50.0,
+  "bannerPositionY": 50.0,
   "...": "…"
 }
 ```
@@ -123,6 +154,8 @@ Deleting a product also deletes its banner.
   "name": "Acme",
   "code": "PE-ABC123",
   "bannerUrl": "/api/v1/banners/7/image",
+  "bannerPositionX": 50.0,
+  "bannerPositionY": 30.0,
   "createdOn": 1795000000.0
 }
 ```

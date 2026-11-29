@@ -56,6 +56,18 @@ public class Banner {
     @Column(name = "size", nullable = false)
     private long size;
 
+    /**
+     * Focal point used for {@code object-position} when the banner is cropped
+     * into its container. Both axes are percentages (0–100); 50/50 is centered.
+     */
+    @Builder.Default
+    @Column(name = "position_x")
+    private Double positionX = 50.0;
+
+    @Builder.Default
+    @Column(name = "position_y")
+    private Double positionY = 50.0;
+
     @ToString.Exclude
     @EqualsAndHashCode.Exclude
     @Column(name = "data", nullable = false, columnDefinition = "bytea")

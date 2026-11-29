@@ -15,6 +15,10 @@ public interface BannerSummary {
 
     Long getSize();
 
+    Double getPositionX();
+
+    Double getPositionY();
+
     Instant getCreatedOn();
 
     Instant getUpdatedOn();

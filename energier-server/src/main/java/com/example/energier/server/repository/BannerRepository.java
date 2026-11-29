@@ -18,24 +18,28 @@ public interface BannerRepository extends JpaRepository<Banner, Integer> {
 
     Optional<Banner> findByCompany_IdAndProductIsNull(Integer companyId);
 
-    /** Banner id for a product, used to build the product response's bannerUrl. */
+    /** Banner reference for a product, used to build its bannerUrl and position. */
     @Query("""
-            select b.id
+            select b.id as id,
+                   b.positionX as positionX,
+                   b.positionY as positionY
             from Banner b
             where b.company.id = :companyId and b.productId = :productId
             """)
-    Optional<Integer> findIdByProduct(
+    Optional<BannerRef> findRefByProduct(
             @Param("companyId") Integer companyId,
             @Param("productId") Integer productId
     );
 
-    /** Banner id for the company home page, used to build the company response's bannerUrl. */
+    /** Banner reference for the company home page. */
     @Query("""
-            select b.id
+            select b.id as id,
+                   b.positionX as positionX,
+                   b.positionY as positionY
             from Banner b
             where b.company.id = :companyId and b.productId is null
             """)
-    Optional<Integer> findHomeBannerId(@Param("companyId") Integer companyId);
+    Optional<BannerRef> findHomeRef(@Param("companyId") Integer companyId);
 
     @Query("""
             select b.id as id,
@@ -43,6 +47,8 @@ public interface BannerRepository extends JpaRepository<Banner, Integer> {
                    b.contentType as contentType,
                    b.fileName as fileName,
                    b.size as size,
+                   b.positionX as positionX,
+                   b.positionY as positionY,
                    b.createdOn as createdOn,
                    b.updatedOn as updatedOn
             from Banner b

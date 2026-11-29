@@ -23,6 +23,9 @@ public class ProductResponse {
     private boolean archived;
     /** Relative URL of the product banner image, or null when it has none. */
     private String bannerUrl;
+    /** Focal point of the banner image (0–100 %), or null without a banner. */
+    private Double bannerPositionX;
+    private Double bannerPositionY;
     private String createdAt;
     /** ISO-8601 */
     private String lastUpdated;

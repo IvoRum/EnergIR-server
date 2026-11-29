@@ -4,6 +4,7 @@ import com.example.energier.server.model.responce.CompanyResponse;
 import com.example.energier.server.persistence.Company;
 import com.example.energier.server.persistence.User;
 import com.example.energier.server.persistence.UserCompany;
+import com.example.energier.server.repository.BannerRef;
 import com.example.energier.server.repository.BannerRepository;
 import com.example.energier.server.repository.CompanyRepository;
 import com.example.energier.server.repository.UserCompanyRepository;
@@ -109,13 +110,14 @@ public class CompanyService {
     }
 
     private CompanyResponse toResponse(Company company) {
+        BannerRef banner = bannerRepository.findHomeRef(company.getId()).orElse(null);
         return CompanyResponse.builder()
                 .id(company.getId())
                 .name(company.getName())
                 .code(company.getCode())
-                .bannerUrl(bannerRepository.findHomeBannerId(company.getId())
-                        .map(BannerService::imageUrl)
-                        .orElse(null))
+                .bannerUrl(banner == null ? null : BannerService.imageUrl(banner.getId()))
+                .bannerPositionX(banner == null ? null : BannerService.positionOrDefault(banner.getPositionX()))
+                .bannerPositionY(banner == null ? null : BannerService.positionOrDefault(banner.getPositionY()))
                 .createdOn(company.getCreatedOn())
                 .build();
     }

@@ -1,5 +1,6 @@
 package com.example.energier.server.controller;
 
+import com.example.energier.server.model.request.SetBannerPositionRequest;
 import com.example.energier.server.model.responce.BannerResponse;
 import com.example.energier.server.persistence.Banner;
 import com.example.energier.server.service.BannerService;
@@ -57,11 +58,25 @@ public class BannerController {
     public ResponseEntity<BannerResponse> upload(
             Authentication authentication,
             @RequestParam("file") MultipartFile file,
-            @RequestParam(name = "productId", required = false) Integer productId
+            @RequestParam(name = "productId", required = false) Integer productId,
+            @RequestParam(name = "positionX", required = false) Double positionX,
+            @RequestParam(name = "positionY", required = false) Double positionY
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(bannerService.upload(companyId, productId, file));
+                .body(bannerService.upload(companyId, productId, positionX, positionY, file));
+    }
+
+    /** Moves the banner's focal point without replacing the image. */
+    @PutMapping("/{id}/position")
+    public ResponseEntity<BannerResponse> updatePosition(
+            Authentication authentication,
+            @PathVariable Integer id,
+            @RequestBody SetBannerPositionRequest request
+    ) {
+        Integer companyId = companyService.requireCompanyId(authentication.getName());
+        return ResponseEntity.ok(bannerService.updatePosition(
+                companyId, id, request.getPositionX(), request.getPositionY()));
     }
 
     /** Raw image bytes. Use the {@code url} returned by the other endpoints. */
