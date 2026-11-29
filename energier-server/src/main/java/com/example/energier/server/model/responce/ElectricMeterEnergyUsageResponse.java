@@ -9,6 +9,10 @@ import lombok.NoArgsConstructor;
  * Usage (current reading minus previous reading) for one electric meter
  * reading. Every value is in watts, like the reading counters; the UI divides
  * by 1000 to show kWh.
+ *
+ * <p>When the meter has a coefficient, every value here is the calculated
+ * usage multiplied by that coefficient. Without a coefficient the raw usage is
+ * returned unchanged.</p>
  */
 @Data
 @Builder
