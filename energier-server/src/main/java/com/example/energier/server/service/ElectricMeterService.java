@@ -3,11 +3,14 @@ package com.example.energier.server.service;
 import com.example.energier.server.model.request.CreateElectricMeterRequest;
 import com.example.energier.server.model.request.UpdateElectricMeterRequest;
 import com.example.energier.server.model.responce.ElectricMeterEnergyReadingResponse;
+import com.example.energier.server.model.responce.ElectricMeterEnergyUsageResponse;
 import com.example.energier.server.model.responce.ElectricMeterResponse;
+import com.example.energier.server.model.responce.ElectricMeterTotalEnergyResponse;
 import com.example.energier.server.model.responce.WeeklyConsumptionResponse;
 import com.example.energier.server.persistence.Company;
 import com.example.energier.server.persistence.ElectricMeter;
 import com.example.energier.server.persistence.ElectricMeterEnergyReading;
+import com.example.energier.server.persistence.ElectricMeterEnergyUsageData;
 import com.example.energier.server.repository.CompanyRepository;
 import com.example.energier.server.repository.ElectricMeterEnergyReadingRepository;
 import com.example.energier.server.repository.ElectricMeterRepository;
@@ -61,6 +64,96 @@ public class ElectricMeterService {
 
     public ElectricMeterResponse getById(Integer companyId, Integer id) {
         return toResponse(findOrThrow(companyId, id));
+    }
+
+    /**
+     * Total electric usage for the company.
+     *
+     * <p>If the company has a main meter (and it is not archived), its latest
+     * usage is the total. Otherwise the latest usage of every active meter is
+     * summed. Coefficients are already applied by the usage service.</p>
+     */
+    public ElectricMeterTotalEnergyResponse getTotalEnergy(Integer companyId) {
+        List<ElectricMeter> meters = electricMeterRepository
+                .findAllByCompany_IdOrderByIdAsc(companyId).stream()
+                .filter(meter -> !Boolean.TRUE.equals(meter.getArchived()))
+                .toList();
+
+        ElectricMeter main = meters.stream()
+                .filter(meter -> Boolean.TRUE.equals(meter.getMain()))
+                .findFirst()
+                .orElse(null);
+
+        if (main != null) {
+            ElectricMeterEnergyUsageData usage = latestUsage(main);
+            return ElectricMeterTotalEnergyResponse.builder()
+                    .meterId(main.getId())
+                    .source("main")
+                    .meterCount(usage == null ? 0 : 1)
+                    .lastReadingOn(usage == null ? null : usage.getCreatedOn())
+                    .usage(usage == null
+                            ? zeroUsage()
+                            : usageService.toResponse(usage))
+                    .build();
+        }
+
+        ElectricMeterEnergyUsageResponse total = zeroUsage();
+        int contributing = 0;
+        Instant lastReadingOn = null;
+
+        for (ElectricMeter meter : meters) {
+            ElectricMeterEnergyUsageData usage = latestUsage(meter);
+            if (usage == null) {
+                continue;
+            }
+            contributing++;
+            add(total, usageService.toResponse(usage));
+            if (lastReadingOn == null || usage.getCreatedOn().isAfter(lastReadingOn)) {
+                lastReadingOn = usage.getCreatedOn();
+            }
+        }
+
+        return ElectricMeterTotalEnergyResponse.builder()
+                .meterId(null)
+                .source("sum")
+                .meterCount(contributing)
+                .lastReadingOn(lastReadingOn)
+                .usage(total)
+                .build();
+    }
+
+    /** Latest reading's usage row for a meter, or null when it has no readings. */
+    private ElectricMeterEnergyUsageData latestUsage(ElectricMeter meter) {
+        return readingRepository.findFirstByMeter_IdOrderByCreatedOnDesc(meter.getId())
+                .map(usageService::getOrCompute)
+                .orElse(null);
+    }
+
+    private ElectricMeterEnergyUsageResponse zeroUsage() {
+        return ElectricMeterEnergyUsageResponse.builder().build();
+    }
+
+    private void add(ElectricMeterEnergyUsageResponse total, ElectricMeterEnergyUsageResponse usage) {
+        total.setTotalActiveEnergyImportTariff1(
+                total.getTotalActiveEnergyImportTariff1() + usage.getTotalActiveEnergyImportTariff1());
+        total.setTotalActiveEnergyImportTariff2(
+                total.getTotalActiveEnergyImportTariff2() + usage.getTotalActiveEnergyImportTariff2());
+        total.setTotalActiveEnergyExportTariff1(
+                total.getTotalActiveEnergyExportTariff1() + usage.getTotalActiveEnergyExportTariff1());
+        total.setTotalActiveEnergyExportTariff2(
+                total.getTotalActiveEnergyExportTariff2() + usage.getTotalActiveEnergyExportTariff2());
+        total.setTotalReactiveEnergyImportTariff1(
+                total.getTotalReactiveEnergyImportTariff1() + usage.getTotalReactiveEnergyImportTariff1());
+        total.setTotalReactiveEnergyImportTariff2(
+                total.getTotalReactiveEnergyImportTariff2() + usage.getTotalReactiveEnergyImportTariff2());
+        total.setTotalReactiveEnergyExportTariff1(
+                total.getTotalReactiveEnergyExportTariff1() + usage.getTotalReactiveEnergyExportTariff1());
+        total.setTotalReactiveEnergyExportTariff2(
+                total.getTotalReactiveEnergyExportTariff2() + usage.getTotalReactiveEnergyExportTariff2());
+        total.setTotalApparentEnergyTariff1(
+                total.getTotalApparentEnergyTariff1() + usage.getTotalApparentEnergyTariff1());
+        total.setTotalApparentEnergyTariff2(
+                total.getTotalApparentEnergyTariff2() + usage.getTotalApparentEnergyTariff2());
     }
 
     /** Creates a meter under the caller's company (idempotent per edge meter). */

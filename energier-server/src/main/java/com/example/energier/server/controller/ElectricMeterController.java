@@ -4,6 +4,7 @@ import com.example.energier.server.model.request.CreateElectricMeterRequest;
 import com.example.energier.server.model.request.SetElectricMeterCoefficientRequest;
 import com.example.energier.server.model.request.UpdateElectricMeterRequest;
 import com.example.energier.server.model.responce.ElectricMeterResponse;
+import com.example.energier.server.model.responce.ElectricMeterTotalEnergyResponse;
 import com.example.energier.server.service.CompanyService;
 import com.example.energier.server.service.ElectricMeterService;
 import lombok.RequiredArgsConstructor;
@@ -33,6 +34,16 @@ public class ElectricMeterController {
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(electricMeterService.getAll(companyId, archived));
+    }
+
+    /**
+     * Total energy card: the main meter's latest usage when a main meter
+     * exists, otherwise the sum of every active meter's latest usage.
+     */
+    @GetMapping("/total-energy")
+    public ResponseEntity<ElectricMeterTotalEnergyResponse> getTotalEnergy(Authentication authentication) {
+        Integer companyId = companyService.requireCompanyId(authentication.getName());
+        return ResponseEntity.ok(electricMeterService.getTotalEnergy(companyId));
     }
 
     @GetMapping("/{id}")
