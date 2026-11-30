@@ -64,8 +64,8 @@ public class GasController {
     }
 
     /**
-     * Monthly gas total in MWh (m³ × heat value) plus the last seven days,
-     * and the monthly cost (MWh × gas unit price).
+     * Monthly gas total in MWh (m³ × heat value ÷ 1000) plus the last seven
+     * days, and the monthly cost (MWh × gas unit price).
      */
     @GetMapping("/total-energy")
     public ResponseEntity<GasTotalEnergyResponse> getTotalEnergy(

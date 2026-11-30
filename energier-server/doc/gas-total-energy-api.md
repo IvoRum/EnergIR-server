@@ -1,13 +1,15 @@
 # Gas total energy API
 
-Gas meters record **volumes** (m³). Gas is billed by **energy**, not volume:
+Gas meters record **volumes** (m³). Gas is billed by **energy**, not volume.
+The stored heat value is in kWh/m³:
 
 ```text
-energy (MWh) = cubic meters × heatValue
+energy (kWh) = cubic meters × heatValue
+energy (MWh) = cubic meters × heatValue ÷ 1000
 ```
 
 The heat value comes from the gas row of `energir.utility_cost` for the same
-`(year, month)` and is expressed in MWh/m³. There is no division by 1000.
+`(year, month)`.
 
 The monthly cost is:
 
@@ -34,11 +36,12 @@ are ignored.
   "year": 2026,
   "month": 11,
   "unit": "MWh",
-  "heatValue": 0.0105,
+  "heatValue": 9.45,
   "meterCount": 2,
   "monthlyTotalCubicMeters": 1234.5,
-  "monthlyTotalMwh": 12.962,
-  "weeklyUsageMwh": [0.0, 0.0, 0.42, 0.51, 0.38, 0.46, 0.4],
+  "monthlyTotalMwh": 11.666,
+  "weeklyUsageMwh": [0.0, 0.0, 0.113, 0.132, 0.104, 0.123, 0.108],
+  "weeklyUsageCubicMeters": [0.0, 0.0, 12.0, 14.0, 11.0, 13.0, 11.4],
   "weekly": [
     {
       "date": "2026-11-23",
@@ -47,17 +50,18 @@ are ignored.
     }
   ],
   "unitPrice": 120.0000,
-  "cost": 1555.44
+  "cost": 1399.92
 }
 ```
 
 | Field | Meaning |
 |---|---|
-| `heatValue` | gas row's MWh/m³ value for the month, or `null` when the row/value is missing |
+| `heatValue` | gas row's kWh/m³ value for the month, or `null` when the row/value is missing |
 | `monthlyTotalCubicMeters` | sum of all gas readings inside the month |
-| `monthlyTotalMwh` | `monthlyTotalCubicMeters × heatValue`, rounded to 3 decimals, or `null` without a heat value |
-| `weeklyUsageMwh` | 7 values, oldest first, ending today |
-| `weekly` | the same 7 days with dates and m³ volumes |
+| `monthlyTotalMwh` | `monthlyTotalCubicMeters × heatValue ÷ 1000`, rounded to 3 decimals, or `null` without a heat value |
+| `weeklyUsageMwh` | 7 values, oldest first, ending today, in MWh |
+| `weeklyUsageCubicMeters` | the same 7 days in m³, for the volume graph |
+| `weekly` | the same 7 days with dates and per-day m³/MWh |
 | `unitPrice` | gas price per MWh for the month, or `null` when no gas cost row exists |
 | `cost` | `monthlyTotalMwh × unitPrice`, rounded to 2 decimals, or `null` without price/heat value |
 
