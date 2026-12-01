@@ -72,7 +72,6 @@ public class GroupNodeService {
         if (request.getName() != null) node.setName(requireText(request.getName(), "Group name"));
         if (request.getDescription() != null) node.setDescription(trimToNull(request.getDescription()));
         if (request.getColor() != null) node.setColor(trimToNull(request.getColor()));
-
         if (request.getParentId() != null) {
             if (request.getParentId() == 0) {
                 node.setParent(null);

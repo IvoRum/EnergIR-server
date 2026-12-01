@@ -336,7 +336,6 @@ public class ElectricMeterService {
             meter.setMain(request.getMain());
             changed = true;
         }
-
         if (!changed) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No fields to update");
         }

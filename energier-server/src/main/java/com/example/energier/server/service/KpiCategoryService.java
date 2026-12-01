@@ -1,0 +1,244 @@
+package com.example.energier.server.service;
+
+import com.example.energier.server.model.request.CreateKpiCategoryRequest;
+import com.example.energier.server.model.request.UpdateKpiCategoryRequest;
+import com.example.energier.server.model.responce.KpiCategoryResponse;
+import com.example.energier.server.persistence.ElectricMeter;
+import com.example.energier.server.persistence.KpiCategory;
+import com.example.energier.server.persistence.KpiCategoryMeter;
+import com.example.energier.server.persistence.KpiCategoryProductionGroup;
+import com.example.energier.server.persistence.ProductGroup;
+import com.example.energier.server.repository.CompanyRepository;
+import com.example.energier.server.repository.ElectricMeterRepository;
+import com.example.energier.server.repository.KpiCategoryMeterRepository;
+import com.example.energier.server.repository.KpiCategoryProductionGroupRepository;
+import com.example.energier.server.repository.KpiCategoryRepository;
+import com.example.energier.server.repository.ProductGroupRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * Client-defined KPI categories. Categories are stored in the database, not in
+ * an enum; clients choose the electric meters that belong to each category and
+ * optionally the production groups used as the denominator.
+ */
+@Service
+@Transactional
+@RequiredArgsConstructor
+public class KpiCategoryService {
+
+    private final KpiCategoryRepository categoryRepository;
+    private final KpiCategoryMeterRepository categoryMeterRepository;
+    private final KpiCategoryProductionGroupRepository categoryProductionGroupRepository;
+    private final ElectricMeterRepository electricMeterRepository;
+    private final ProductGroupRepository productGroupRepository;
+    private final CompanyRepository companyRepository;
+
+    @Transactional(readOnly = true)
+    public List<KpiCategoryResponse> getAll(Integer companyId) {
+        return categoryRepository.findAllByCompany_IdOrderByIdAsc(companyId).stream()
+                .map(category -> toResponse(companyId, category))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public KpiCategoryResponse getById(Integer companyId, Long id) {
+        return toResponse(companyId, findCategory(companyId, id));
+    }
+
+    public KpiCategoryResponse create(
+            Integer companyId, CreateKpiCategoryRequest request, String username) {
+        String name = requireText(request.getName(), "Category name");
+        String code = uniqueCode(companyId, defaultIfBlank(request.getCode(), slugify(name)), null);
+        String unit = defaultIfBlank(request.getUnit(), "kWh/kg");
+
+        KpiCategory category = KpiCategory.builder()
+                .company(companyRepository.findById(companyId)
+                        .orElseThrow(() -> new ResponseStatusException(
+                                HttpStatus.NOT_FOUND, "Company not found")))
+                .code(code)
+                .name(name)
+                .unit(unit)
+                .archived(false)
+                .createdBy(username)
+                .createdOn(Instant.now())
+                .updatedOn(Instant.now())
+                .build();
+        category = categoryRepository.save(category);
+
+        replaceMeters(companyId, category, request.getMeterIds());
+        replaceProductionGroups(companyId, category, request.getProductionGroupIds());
+        return toResponse(companyId, category);
+    }
+
+    public KpiCategoryResponse update(
+            Integer companyId, Long id, UpdateKpiCategoryRequest request, String username) {
+        KpiCategory category = findCategory(companyId, id);
+
+        if (request.getName() != null) {
+            category.setName(requireText(request.getName(), "Category name"));
+        }
+        if (request.getUnit() != null && !request.getUnit().isBlank()) {
+            category.setUnit(request.getUnit().trim());
+        }
+        if (request.getArchived() != null) {
+            category.setArchived(request.getArchived());
+        }
+        category.setUpdatedOn(Instant.now());
+        category = categoryRepository.save(category);
+
+        if (request.getMeterIds() != null) {
+            replaceMeters(companyId, category, request.getMeterIds());
+        }
+        if (request.getProductionGroupIds() != null) {
+            replaceProductionGroups(companyId, category, request.getProductionGroupIds());
+        }
+        return toResponse(companyId, category);
+    }
+
+    public void archive(Integer companyId, Long id) {
+        KpiCategory category = findCategory(companyId, id);
+        category.setArchived(true);
+        category.setUpdatedOn(Instant.now());
+        categoryRepository.save(category);
+    }
+
+    /** Meters assigned to a category, scoped to the company. */
+    @Transactional(readOnly = true)
+    public List<ElectricMeter> meters(Long categoryId) {
+        return categoryMeterRepository.findAllByCategory_IdOrderByIdAsc(categoryId).stream()
+                .map(KpiCategoryMeter::getMeter)
+                .toList();
+    }
+
+    /** Production groups selected for a category; empty means total production. */
+    @Transactional(readOnly = true)
+    public List<ProductGroup> productionGroups(Long categoryId) {
+        return categoryProductionGroupRepository.findAllByCategory_IdOrderByIdAsc(categoryId).stream()
+                .map(KpiCategoryProductionGroup::getProductGroup)
+                .toList();
+    }
+
+    private void replaceMeters(Integer companyId, KpiCategory category, List<Integer> meterIds) {
+        categoryMeterRepository.deleteAllByCategory_Id(category.getId());
+        if (meterIds == null || meterIds.isEmpty()) {
+            return;
+        }
+        Map<Integer, ElectricMeter> byId = electricMeterRepository
+                .findAllByCompany_IdOrderByIdAsc(companyId).stream()
+                .collect(Collectors.toMap(ElectricMeter::getId, Function.identity()));
+        List<KpiCategoryMeter> rows = new ArrayList<>();
+        Instant now = Instant.now();
+        for (Integer meterId : new LinkedHashSet<>(meterIds)) {
+            ElectricMeter meter = byId.get(meterId);
+            if (meter == null) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST, "Electric meter " + meterId + " not found");
+            }
+            rows.add(KpiCategoryMeter.builder()
+                    .category(category)
+                    .meter(meter)
+                    .createdOn(now)
+                    .build());
+        }
+        categoryMeterRepository.saveAll(rows);
+    }
+
+    private void replaceProductionGroups(
+            Integer companyId, KpiCategory category, List<Integer> productionGroupIds) {
+        categoryProductionGroupRepository.deleteAllByCategory_Id(category.getId());
+        if (productionGroupIds == null || productionGroupIds.isEmpty()) {
+            return;
+        }
+        Map<Integer, ProductGroup> byId = productGroupRepository
+                .findAllByCompany_IdOrderByIdAsc(companyId).stream()
+                .collect(Collectors.toMap(ProductGroup::getId, Function.identity()));
+        List<KpiCategoryProductionGroup> rows = new ArrayList<>();
+        Instant now = Instant.now();
+        for (Integer groupId : new LinkedHashSet<>(productionGroupIds)) {
+            ProductGroup group = byId.get(groupId);
+            if (group == null) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST, "Product group " + groupId + " not found");
+            }
+            rows.add(KpiCategoryProductionGroup.builder()
+                    .category(category)
+                    .productGroup(group)
+                    .createdOn(now)
+                    .build());
+        }
+        categoryProductionGroupRepository.saveAll(rows);
+    }
+
+    private KpiCategoryResponse toResponse(Integer companyId, KpiCategory category) {
+        List<KpiCategoryMeter> meterRows =
+                categoryMeterRepository.findAllByCategory_IdOrderByIdAsc(category.getId());
+        List<KpiCategoryProductionGroup> groupRows =
+                categoryProductionGroupRepository.findAllByCategory_IdOrderByIdAsc(category.getId());
+
+        return KpiCategoryResponse.builder()
+                .id(category.getId())
+                .code(category.getCode())
+                .name(category.getName())
+                .unit(category.getUnit())
+                .archived(Boolean.TRUE.equals(category.getArchived()))
+                .meterIds(meterRows.stream().map(row -> row.getMeter().getId()).toList())
+                .meterNames(meterRows.stream().map(row -> row.getMeter().getName()).toList())
+                .productionGroupIds(groupRows.stream().map(row -> row.getProductGroup().getId()).toList())
+                .productionGroupNames(groupRows.stream().map(row -> row.getProductGroup().getName()).toList())
+                .createdOn(category.getCreatedOn())
+                .updatedOn(category.getUpdatedOn())
+                .build();
+    }
+
+    private KpiCategory findCategory(Integer companyId, Long id) {
+        return categoryRepository.findByIdAndCompany_Id(id, companyId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "KPI category with id " + id + " not found"));
+    }
+
+    private String uniqueCode(Integer companyId, String requested, Long exceptId) {
+        String base = slugify(requested);
+        String candidate = base;
+        int suffix = 2;
+        while (true) {
+            var existing = categoryRepository.findByCompany_IdAndCode(companyId, candidate);
+            if (existing.isEmpty() || existing.get().getId().equals(exceptId)) {
+                return candidate;
+            }
+            candidate = base + "-" + suffix++;
+        }
+    }
+
+    private String slugify(String value) {
+        String slug = value == null ? "" : value.trim().toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("^-+|-+$", "");
+        return slug.isBlank() ? "category" : slug;
+    }
+
+    private String requireText(String value, String field) {
+        String trimmed = value == null ? "" : value.trim();
+        if (trimmed.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, field + " is required");
+        }
+        return trimmed;
+    }
+
+    private String defaultIfBlank(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value.trim();
+    }
+}

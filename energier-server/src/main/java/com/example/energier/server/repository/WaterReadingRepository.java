@@ -16,6 +16,9 @@ public interface WaterReadingRepository extends JpaRepository<WaterReading, Long
 
     List<WaterReading> findByMeter_IdAndRecordedOnGreaterThanEqualOrderByRecordedOnAsc(Integer meterId, Instant from);
 
+    List<WaterReading> findByMeter_IdAndRecordedOnGreaterThanEqualAndRecordedOnLessThanOrderByRecordedOnAsc(
+            Integer meterId, Instant from, Instant to);
+
     Optional<WaterReading> findByIdAndMeter_Id(Long id, Integer meterId);
 
     void deleteAllByMeter_Id(Integer meterId);

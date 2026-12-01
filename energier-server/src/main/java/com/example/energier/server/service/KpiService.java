@@ -1,0 +1,824 @@
+package com.example.energier.server.service;
+
+import com.example.energier.server.model.KpiCode;
+import com.example.energier.server.model.responce.EnergyKpiResponse;
+import com.example.energier.server.model.responce.KpiGroupResponse;
+import com.example.energier.server.model.responce.KpiMonthlyResponse;
+import com.example.energier.server.model.responce.KpiPeriodValueResponse;
+import com.example.energier.server.model.responce.KpiValueResponse;
+import com.example.energier.server.persistence.ElectricMeter;
+import com.example.energier.server.persistence.ElectricMeterEnergyReading;
+import com.example.energier.server.persistence.ElectricMeterEnergyUsageData;
+import com.example.energier.server.persistence.GasMeter;
+import com.example.energier.server.persistence.GasReading;
+import com.example.energier.server.persistence.GroupMember;
+import com.example.energier.server.persistence.GroupModule;
+import com.example.energier.server.persistence.GroupNode;
+import com.example.energier.server.persistence.KpiCategory;
+import com.example.energier.server.persistence.KpiCategoryMeter;
+import com.example.energier.server.persistence.KpiCategoryProductionGroup;
+import com.example.energier.server.persistence.ProductionRecord;
+import com.example.energier.server.persistence.WaterMeter;
+import com.example.energier.server.persistence.WaterReading;
+import com.example.energier.server.repository.ElectricMeterEnergyReadingRepository;
+import com.example.energier.server.repository.ElectricMeterRepository;
+import com.example.energier.server.repository.GasMeterRepository;
+import com.example.energier.server.repository.GasReadingRepository;
+import com.example.energier.server.repository.GroupMemberRepository;
+import com.example.energier.server.repository.GroupNodeRepository;
+import com.example.energier.server.repository.KpiCategoryMeterRepository;
+import com.example.energier.server.repository.KpiCategoryProductionGroupRepository;
+import com.example.energier.server.repository.KpiCategoryRepository;
+import com.example.energier.server.repository.ProductionRecordRepository;
+import com.example.energier.server.repository.WaterMeterRepository;
+import com.example.energier.server.repository.WaterReadingRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+/**
+ * Energy KPIs.
+ *
+ * <p>Water, Gas and Electricity are the three fixed company-level metrics.
+ * Electric meter breakdowns are entirely client-defined: categories live in
+ * {@code kpi_category}, meters are assigned through {@code kpi_category_meter},
+ * and optional production denominators are selected through
+ * {@code kpi_category_production_group}.</p>
+ */
+@Service
+@Transactional
+@RequiredArgsConstructor
+public class KpiService {
+
+    private static final double KWH_DIVISOR = 1000.0;
+    private static final double KG_PER_TON = 1000.0;
+    private static final double CUBIC_METERS_PER_LITER = 0.001;
+    private static final double CUBIC_METERS_PER_GALLON = 0.003785411784;
+
+    private final ElectricMeterRepository electricMeterRepository;
+    private final ElectricMeterEnergyReadingRepository electricReadingRepository;
+    private final ElectricMeterEnergyUsageService usageService;
+    private final WaterMeterRepository waterMeterRepository;
+    private final WaterReadingRepository waterReadingRepository;
+    private final GasMeterRepository gasMeterRepository;
+    private final GasReadingRepository gasReadingRepository;
+    private final ProductionRecordRepository productionRecordRepository;
+    private final GroupNodeRepository groupNodeRepository;
+    private final GroupMemberRepository groupMemberRepository;
+    private final KpiCategoryRepository kpiCategoryRepository;
+    private final KpiCategoryMeterRepository kpiCategoryMeterRepository;
+    private final KpiCategoryProductionGroupRepository kpiCategoryProductionGroupRepository;
+    private final KpiTargetService targetService;
+    private final KpiCategoryTargetService categoryTargetService;
+
+    public EnergyKpiResponse getEnergyKpis(Integer companyId, Integer year, Integer month) {
+        int effectiveYear = requireYear(year);
+        int effectiveMonth = requireMonth(month);
+        ZoneId zone = ZoneId.systemDefault();
+
+        LocalDate firstDay = LocalDate.of(effectiveYear, effectiveMonth, 1);
+        LocalDate lastDay = firstDay.withDayOfMonth(firstDay.lengthOfMonth());
+        Instant monthFrom = firstDay.atStartOfDay(zone).toInstant();
+        Instant monthTo = lastDay.plusDays(1).atStartOfDay(zone).toInstant();
+        Instant yearFrom = LocalDate.of(effectiveYear, 1, 1).atStartOfDay(zone).toInstant();
+        Instant yearTo = LocalDate.of(effectiveYear + 1, 1, 1).atStartOfDay(zone).toInstant();
+
+        List<String> warnings = new ArrayList<>();
+
+        List<ElectricMeter> activeMeters = electricMeterRepository
+                .findAllByCompany_IdOrderByIdAsc(companyId).stream()
+                .filter(meter -> !Boolean.TRUE.equals(meter.getArchived()))
+                .toList();
+        ElectricMeter mainMeter = activeMeters.stream()
+                .filter(meter -> Boolean.TRUE.equals(meter.getMain()))
+                .findFirst()
+                .orElse(null);
+
+        Map<Integer, Map<Integer, MonthlyValue>> energyByMeter = new HashMap<>();
+        Map<Integer, MonthlyValue> totalElectric = newMonthMap();
+        Map<Integer, MonthlyValue> sumElectricMeters = newMonthMap();
+        for (ElectricMeter meter : activeMeters) {
+            Map<Integer, MonthlyValue> byMonth = energyForMeter(meter, yearFrom, yearTo, zone);
+            energyByMeter.put(meter.getId(), byMonth);
+            for (int m = 1; m <= 12; m++) {
+                sumElectricMeters.get(m).add(byMonth.get(m).value, byMonth.get(m).hasData);
+                if (mainMeter == null || mainMeter.getId().equals(meter.getId())) {
+                    totalElectric.get(m).add(byMonth.get(m).value, byMonth.get(m).hasData);
+                }
+            }
+        }
+        if (activeMeters.isEmpty()) {
+            warnings.add("No active electric meters.");
+        }
+
+        Map<Integer, MonthlyValue> water = newMonthMap();
+        List<WaterMeter> waterMeters = waterMeterRepository
+                .findAllByCompany_IdOrderByIdAsc(companyId).stream()
+                .filter(meter -> !Boolean.TRUE.equals(meter.getArchived()))
+                .toList();
+        Set<String> unsupportedWaterUnits = new TreeSet<>();
+        for (WaterMeter meter : waterMeters) {
+            for (WaterReading reading : waterReadingRepository
+                    .findByMeter_IdAndRecordedOnGreaterThanEqualAndRecordedOnLessThanOrderByRecordedOnAsc(
+                            meter.getId(), yearFrom, yearTo)) {
+                Double cubicMeters = waterToCubicMeters(reading.getValue(), meter.getUnit());
+                if (cubicMeters == null) {
+                    unsupportedWaterUnits.add(meter.getUnit());
+                    continue;
+                }
+                int m = reading.getRecordedOn().atZone(zone).getMonthValue();
+                water.get(m).add(cubicMeters);
+            }
+        }
+        if (waterMeters.isEmpty()) warnings.add("No active water meters.");
+        if (!unsupportedWaterUnits.isEmpty()) {
+            warnings.add("Water units not converted to m3 and excluded: "
+                    + String.join(", ", unsupportedWaterUnits));
+        }
+
+        Map<Integer, MonthlyValue> gas = newMonthMap();
+        List<GasMeter> gasMeters = gasMeterRepository
+                .findAllByCompany_IdOrderByIdAsc(companyId).stream()
+                .filter(meter -> !Boolean.TRUE.equals(meter.getArchived()))
+                .toList();
+        Set<String> unsupportedGasUnits = new TreeSet<>();
+        for (GasMeter meter : gasMeters) {
+            for (GasReading reading : gasReadingRepository
+                    .findByMeter_IdAndRecordedOnGreaterThanEqualAndRecordedOnLessThanOrderByRecordedOnAsc(
+                            meter.getId(), yearFrom, yearTo)) {
+                Double cubicMeters = gasToCubicMeters(reading.getValue(), meter.getUnit());
+                if (cubicMeters == null) {
+                    unsupportedGasUnits.add(meter.getUnit());
+                    continue;
+                }
+                int m = reading.getRecordedOn().atZone(zone).getMonthValue();
+                gas.get(m).add(cubicMeters);
+            }
+        }
+        if (gasMeters.isEmpty()) warnings.add("No active gas meters.");
+        if (!unsupportedGasUnits.isEmpty()) {
+            warnings.add("Gas units not converted to m3 and excluded: "
+                    + String.join(", ", unsupportedGasUnits));
+        }
+
+        Map<Integer, ProductionTotals> totalProduction = newMonthProductionMap();
+        Map<Integer, Map<Integer, ProductionTotals>> productionByGroup = new HashMap<>();
+        List<ProductionRecord> records = productionRecordRepository
+                .findForCompanyBetween(companyId, yearFrom, yearTo);
+        for (ProductionRecord record : records) {
+            int m = record.getRecordedOn().atZone(zone).getMonthValue();
+            String unit = normalizeUnit(record.getProduct().getUnit());
+            totalProduction.get(m).add(record.getQuantity(), unit);
+            if (record.getProduct().getGroup() != null) {
+                productionByGroup
+                        .computeIfAbsent(record.getProduct().getGroup().getId(), id -> newMonthProductionMap())
+                        .get(m)
+                        .add(record.getQuantity(), unit);
+            }
+        }
+        if (records.isEmpty()) {
+            warnings.add("No production records in " + effectiveYear + ".");
+        } else if (productionIncomplete(totalProduction, effectiveMonth)) {
+            warnings.add("Some production is not in kilograms or tons; only kg-equivalent production is used. See productionByUnit.");
+        }
+
+        Map<KpiCode, Map<Integer, Double>> mainTargets =
+                targetService.effectiveTargets(companyId, effectiveYear);
+
+        KpiValueResponse waterKpi = buildValue(
+                effectiveYear, effectiveMonth,
+                KpiCode.WATER.name(), KpiCode.WATER.getDisplayName(),
+                KpiCode.WATER.getUnit(), KpiCode.WATER.getEnergyUnit(),
+                null, null, null, waterMeters.size(),
+                water, totalProduction, mainTargets.get(KpiCode.WATER),
+                new ArrayList<>());
+
+        KpiValueResponse gasKpi = buildValue(
+                effectiveYear, effectiveMonth,
+                KpiCode.GAS.name(), KpiCode.GAS.getDisplayName(),
+                KpiCode.GAS.getUnit(), KpiCode.GAS.getEnergyUnit(),
+                null, null, null, gasMeters.size(),
+                gas, totalProduction, mainTargets.get(KpiCode.GAS),
+                new ArrayList<>());
+
+        KpiValueResponse electricityKpi = buildValue(
+                effectiveYear, effectiveMonth,
+                KpiCode.ELECTRICITY.name(), KpiCode.ELECTRICITY.getDisplayName(),
+                KpiCode.ELECTRICITY.getUnit(), KpiCode.ELECTRICITY.getEnergyUnit(),
+                null, null, null, activeMeters.size(),
+                totalElectric, totalProduction, mainTargets.get(KpiCode.ELECTRICITY),
+                new ArrayList<>());
+
+        List<KpiCategory> categories = kpiCategoryRepository
+                .findAllByCompany_IdAndArchivedFalseOrderByIdAsc(companyId);
+        Map<Long, List<ElectricMeter>> metersByCategory = new HashMap<>();
+        Map<Integer, ElectricMeter> activeMetersById = new HashMap<>();
+        for (ElectricMeter meter : activeMeters) activeMetersById.put(meter.getId(), meter);
+        for (KpiCategoryMeter row : kpiCategoryMeterRepository
+                .findAllByCategory_Company_Id(companyId)) {
+            ElectricMeter meter = activeMetersById.get(row.getMeter().getId());
+            if (meter != null) {
+                metersByCategory
+                        .computeIfAbsent(row.getCategory().getId(), id -> new ArrayList<>())
+                        .add(meter);
+            }
+        }
+        Map<Long, Set<Integer>> productionGroupsByCategory = new HashMap<>();
+        for (KpiCategoryProductionGroup row : kpiCategoryProductionGroupRepository
+                .findAllByCategory_Company_Id(companyId)) {
+            productionGroupsByCategory
+                    .computeIfAbsent(row.getCategory().getId(), id -> new LinkedHashSet<>())
+                    .add(row.getProductGroup().getId());
+        }
+
+        List<KpiValueResponse> categoryRows = new ArrayList<>();
+        List<KpiValueResponse> meterRows = new ArrayList<>();
+        for (KpiCategory category : categories) {
+            List<ElectricMeter> meters = metersByCategory.getOrDefault(category.getId(), List.of());
+            Map<Integer, MonthlyValue> categoryEnergy = energyForMeters(meters, energyByMeter);
+            Map<Integer, ProductionTotals> categoryProduction = productionForCategory(
+                    productionGroupsByCategory.get(category.getId()),
+                    totalProduction,
+                    productionByGroup);
+            Map<Integer, Double> categoryTargets =
+                    categoryTargetService.effectiveTargets(category.getId(), effectiveYear);
+
+            List<String> categoryWarnings = new ArrayList<>();
+            if (meters.isEmpty()) {
+                categoryWarnings.add("No electric meters are assigned to this category.");
+            }
+            categoryRows.add(buildValue(
+                    effectiveYear, effectiveMonth,
+                    category.getCode(), category.getName(),
+                    category.getUnit(), "kWh",
+                    category.getId(), null, null, meters.size(),
+                    categoryEnergy, categoryProduction, categoryTargets,
+                    categoryWarnings));
+
+            for (ElectricMeter meter : meters) {
+                meterRows.add(buildValue(
+                        effectiveYear, effectiveMonth,
+                        category.getCode(), meter.getName(),
+                        category.getUnit(), "kWh",
+                        category.getId(), meter.getId(), meter.getName(), 1,
+                        energyByMeter.get(meter.getId()), categoryProduction, categoryTargets,
+                        new ArrayList<>()));
+            }
+        }
+
+        return EnergyKpiResponse.builder()
+                .year(effectiveYear)
+                .month(effectiveMonth)
+                .monthFrom(monthFrom)
+                .monthTo(monthTo)
+                .ytdFrom(yearFrom)
+                .ytdTo(monthTo)
+                .water(waterKpi)
+                .gas(gasKpi)
+                .electricity(electricityKpi)
+                .electricityCategories(categoryRows)
+                .electricityMeters(meterRows)
+                .warnings(warnings)
+                .build();
+    }
+
+    public List<KpiGroupResponse> getElectricGroupKpis(
+            Integer companyId, Integer year, Integer month, Integer onlyGroupId) {
+        int effectiveYear = requireYear(year);
+        int effectiveMonth = requireMonth(month);
+        ZoneId zone = ZoneId.systemDefault();
+        Instant yearFrom = LocalDate.of(effectiveYear, 1, 1).atStartOfDay(zone).toInstant();
+        Instant yearTo = LocalDate.of(effectiveYear + 1, 1, 1).atStartOfDay(zone).toInstant();
+
+        List<GroupNode> allGroups = groupNodeRepository
+                .findAllByCompany_IdAndModuleOrderByIdAsc(companyId, GroupModule.ELECTRIC);
+        Map<Integer, List<GroupNode>> childrenByParent = new HashMap<>();
+        for (GroupNode group : allGroups) {
+            if (group.getParent() != null) {
+                childrenByParent.computeIfAbsent(group.getParent().getId(), id -> new ArrayList<>())
+                        .add(group);
+            }
+        }
+
+        Map<Integer, Set<Integer>> membersByGroup = new HashMap<>();
+        for (GroupMember member : groupMemberRepository
+                .findAllByGroup_Company_IdAndGroup_Module(companyId, GroupModule.ELECTRIC)) {
+            membersByGroup.computeIfAbsent(member.getGroup().getId(), id -> new LinkedHashSet<>())
+                    .add(member.getMemberId());
+        }
+
+        List<ElectricMeter> activeMeters = electricMeterRepository
+                .findAllByCompany_IdOrderByIdAsc(companyId).stream()
+                .filter(meter -> !Boolean.TRUE.equals(meter.getArchived()))
+                .toList();
+        Map<Integer, ElectricMeter> meterById = new HashMap<>();
+        Map<Integer, Map<Integer, MonthlyValue>> energyByMeter = new HashMap<>();
+        for (ElectricMeter meter : activeMeters) {
+            meterById.put(meter.getId(), meter);
+            energyByMeter.put(meter.getId(), energyForMeter(meter, yearFrom, yearTo, zone));
+        }
+
+        Map<Integer, ProductionTotals> totalProduction = newMonthProductionMap();
+        Map<Integer, Map<Integer, ProductionTotals>> productionByGroup = new HashMap<>();
+        for (ProductionRecord record : productionRecordRepository
+                .findForCompanyBetween(companyId, yearFrom, yearTo)) {
+            int m = record.getRecordedOn().atZone(zone).getMonthValue();
+            String unit = normalizeUnit(record.getProduct().getUnit());
+            totalProduction.get(m).add(record.getQuantity(), unit);
+            if (record.getProduct().getGroup() != null) {
+                productionByGroup
+                        .computeIfAbsent(record.getProduct().getGroup().getId(), id -> newMonthProductionMap())
+                        .get(m)
+                        .add(record.getQuantity(), unit);
+            }
+        }
+
+        List<KpiCategory> categories = kpiCategoryRepository
+                .findAllByCompany_IdAndArchivedFalseOrderByIdAsc(companyId);
+        Map<Long, List<ElectricMeter>> metersByCategory = new HashMap<>();
+        for (KpiCategoryMeter row : kpiCategoryMeterRepository
+                .findAllByCategory_Company_Id(companyId)) {
+            ElectricMeter meter = meterById.get(row.getMeter().getId());
+            if (meter != null) {
+                metersByCategory.computeIfAbsent(row.getCategory().getId(), id -> new ArrayList<>())
+                        .add(meter);
+            }
+        }
+        Map<Long, Set<Integer>> productionGroupsByCategory = new HashMap<>();
+        for (KpiCategoryProductionGroup row : kpiCategoryProductionGroupRepository
+                .findAllByCategory_Company_Id(companyId)) {
+            productionGroupsByCategory
+                    .computeIfAbsent(row.getCategory().getId(), id -> new LinkedHashSet<>())
+                    .add(row.getProductGroup().getId());
+        }
+
+        Map<Long, Map<Integer, Double>> categoryTargets = new HashMap<>();
+        for (KpiCategory category : categories) {
+            categoryTargets.put(category.getId(),
+                    categoryTargetService.effectiveTargets(category.getId(), effectiveYear));
+        }
+
+        List<GroupNode> selected = onlyGroupId == null
+                ? allGroups.stream()
+                        .filter(group -> !Boolean.TRUE.equals(group.getArchived()))
+                        .sorted((a, b) -> a.getId().compareTo(b.getId()))
+                        .toList()
+                : allGroups.stream().filter(group -> group.getId().equals(onlyGroupId)).toList();
+
+        List<KpiGroupResponse> result = new ArrayList<>(selected.size());
+        for (GroupNode group : selected) {
+            result.add(buildGroupKpi(
+                    group,
+                    effectiveYear,
+                    effectiveMonth,
+                    membersByGroup,
+                    childrenByParent,
+                    meterById,
+                    energyByMeter,
+                    totalProduction,
+                    productionByGroup,
+                    categories,
+                    metersByCategory,
+                    productionGroupsByCategory,
+                    categoryTargets));
+        }
+        return result;
+    }
+
+    private KpiGroupResponse buildGroupKpi(
+            GroupNode group,
+            int year,
+            int month,
+            Map<Integer, Set<Integer>> membersByGroup,
+            Map<Integer, List<GroupNode>> childrenByParent,
+            Map<Integer, ElectricMeter> meterById,
+            Map<Integer, Map<Integer, MonthlyValue>> energyByMeter,
+            Map<Integer, ProductionTotals> totalProduction,
+            Map<Integer, Map<Integer, ProductionTotals>> productionByGroup,
+            List<KpiCategory> categories,
+            Map<Long, List<ElectricMeter>> metersByCategory,
+            Map<Long, Set<Integer>> productionGroupsByCategory,
+            Map<Long, Map<Integer, Double>> categoryTargets) {
+        Set<Integer> memberIds = new LinkedHashSet<>(
+                membersByGroup.getOrDefault(group.getId(), Set.of()));
+        Set<Integer> visited = new HashSet<>();
+        ArrayList<Integer> queue = new ArrayList<>();
+        for (GroupNode child : childrenByParent.getOrDefault(group.getId(), List.of())) {
+            queue.add(child.getId());
+        }
+        while (!queue.isEmpty()) {
+            Integer childId = queue.remove(queue.size() - 1);
+            if (!visited.add(childId)) continue;
+            memberIds.addAll(membersByGroup.getOrDefault(childId, Set.of()));
+            for (GroupNode child : childrenByParent.getOrDefault(childId, List.of())) {
+                queue.add(child.getId());
+            }
+        }
+
+        Map<Integer, MonthlyValue> groupEnergy = newMonthMap();
+        double totalEnergyKwh = 0.0;
+        for (Integer meterId : memberIds) {
+            Map<Integer, MonthlyValue> energy = energyByMeter.get(meterId);
+            if (energy == null) continue;
+            for (int m = 1; m <= 12; m++) {
+                groupEnergy.get(m).add(energy.get(m).value, energy.get(m).hasData);
+            }
+            totalEnergyKwh += sumMonths(energy, month);
+        }
+
+        List<KpiValueResponse> categoryRows = new ArrayList<>();
+        for (KpiCategory category : categories) {
+            List<ElectricMeter> assigned = metersByCategory
+                    .getOrDefault(category.getId(), List.of()).stream()
+                    .filter(meter -> memberIds.contains(meter.getId()))
+                    .toList();
+            if (assigned.isEmpty()) continue;
+
+            Map<Integer, MonthlyValue> categoryEnergy = energyForMeters(assigned, energyByMeter);
+            Map<Integer, ProductionTotals> categoryProduction = productionForCategory(
+                    productionGroupsByCategory.get(category.getId()),
+                    totalProduction,
+                    productionByGroup);
+            categoryRows.add(buildValue(
+                    year, month,
+                    category.getCode(), category.getName(),
+                    category.getUnit(), "kWh",
+                    category.getId(), null, null, assigned.size(),
+                    categoryEnergy, categoryProduction,
+                    categoryTargets.getOrDefault(category.getId(), Map.of()),
+                    new ArrayList<>()));
+        }
+
+        KpiGroupResponse.KpiGroupResponseBuilder builder = KpiGroupResponse.builder()
+                .groupId(group.getId())
+                .groupName(group.getName())
+                .memberCount(memberIds.size())
+                .totalEnergyKwh(round(totalEnergyKwh, 3))
+                .totalProductionKg(round(sumProduction(totalProduction, month), 3))
+                .categories(categoryRows)
+                .warnings(new ArrayList<>());
+
+        if (categoryRows.size() == 1) {
+            KpiValueResponse row = categoryRows.get(0);
+            builder.actual(row.getMonth().getActual())
+                    .target(row.getMonth().getTarget())
+                    .deviation(row.getMonth().getDeviation())
+                    .deviationPercent(row.getMonth().getDeviationPercent())
+                    .status(row.getMonth().getStatus())
+                    .unit(row.getUnit());
+        } else {
+            builder.status(categoryRows.isEmpty() ? "NO_CATEGORIES" : "MIXED_CATEGORIES");
+        }
+        return builder.build();
+    }
+
+    // ── value assembly ───────────────────────────────────────────────────────
+
+    private KpiValueResponse buildValue(
+            int year,
+            int selectedMonth,
+            String code,
+            String name,
+            String unit,
+            String energyUnit,
+            Long categoryId,
+            Integer meterId,
+            String meterName,
+            Integer meterCount,
+            Map<Integer, MonthlyValue> energyByMonth,
+            Map<Integer, ProductionTotals> productionByMonth,
+            Map<Integer, Double> monthTargets,
+            List<String> extraWarnings) {
+        List<KpiMonthlyResponse> monthly = new ArrayList<>(12);
+        for (int month = 1; month <= 12; month++) {
+            monthly.add(KpiMonthlyResponse.builder()
+                    .month(month)
+                    .value(periodValue(
+                            energyByMonth.get(month),
+                            productionByMonth.get(month),
+                            monthTargets == null ? null : monthTargets.get(month),
+                            energyUnit))
+                    .build());
+        }
+
+        KpiPeriodValueResponse monthValue = monthly.get(selectedMonth - 1).getValue();
+        KpiPeriodValueResponse ytdValue = buildYtd(
+                selectedMonth, energyByMonth, productionByMonth, monthTargets, energyUnit);
+
+        List<String> warnings = new ArrayList<>(extraWarnings);
+        if (!hasData(energyByMonth, selectedMonth)) {
+            warnings.add("No energy readings in the selected period.");
+        }
+        if (productionIncomplete(productionByMonth, selectedMonth)) {
+            warnings.add("Some production is not in kilograms or tons; only kg-equivalent production is used.");
+        }
+
+        return KpiValueResponse.builder()
+                .code(code)
+                .name(meterName != null ? meterName : name)
+                .categoryId(categoryId)
+                .meterId(meterId)
+                .meterName(meterName)
+                .meterCount(meterCount)
+                .unit(unit)
+                .month(monthValue)
+                .ytd(ytdValue)
+                .monthly(monthly)
+                .warnings(warnings)
+                .build();
+    }
+
+    private KpiPeriodValueResponse buildYtd(
+            int selectedMonth,
+            Map<Integer, MonthlyValue> energyByMonth,
+            Map<Integer, ProductionTotals> productionByMonth,
+            Map<Integer, Double> targets,
+            String energyUnit) {
+        MonthlyValue ytdEnergy = new MonthlyValue();
+        ProductionTotals ytdProduction = new ProductionTotals();
+        for (int month = 1; month <= selectedMonth; month++) {
+            ytdEnergy.add(energyByMonth.get(month).value, energyByMonth.get(month).hasData);
+            ytdProduction.mergeFrom(productionByMonth.get(month));
+        }
+        Double target = weightedTarget(selectedMonth, productionByMonth, targets);
+        return periodValue(ytdEnergy, ytdProduction, target, energyUnit);
+    }
+
+    private KpiPeriodValueResponse periodValue(
+            MonthlyValue energy,
+            ProductionTotals production,
+            Double target,
+            String energyUnit) {
+        double productionKg = production == null ? 0.0 : production.kg;
+        boolean productionComplete = production == null || production.complete;
+        Double actual = null;
+        Double deviation = null;
+        Double deviationPercent = null;
+        String status;
+
+        if (!energy.hasData) {
+            status = "NO_DATA";
+        } else if (productionKg <= 0) {
+            status = "NO_PRODUCTION";
+        } else if (!productionComplete) {
+            status = "INCOMPLETE_PRODUCTION";
+        } else {
+            actual = round(energy.value / productionKg, 6);
+            if (target == null) {
+                status = "NO_TARGET";
+            } else {
+                deviation = round((actual - target) / target, 6);
+                deviationPercent = round(deviation * 100.0, 2);
+                if (deviation < 0) status = "UNDER_TARGET";
+                else if (deviation > 0) status = "OVER_TARGET";
+                else status = "ON_TARGET";
+            }
+        }
+
+        return KpiPeriodValueResponse.builder()
+                .energy(round(energy.value, 3))
+                .energyUnit(energyUnit)
+                .productionKg(round(productionKg, 3))
+                .productionByUnit(production == null ? Map.of() : new TreeMap<>(production.byUnit))
+                .productionComplete(productionComplete)
+                .actual(actual)
+                .target(target)
+                .deviation(deviation)
+                .deviationPercent(deviationPercent)
+                .status(status)
+                .build();
+    }
+
+    // ── data helpers ─────────────────────────────────────────────────────────
+
+    private Map<Integer, MonthlyValue> energyForMeter(
+            ElectricMeter meter, Instant from, Instant to, ZoneId zone) {
+        Map<Integer, MonthlyValue> byMonth = newMonthMap();
+        List<ElectricMeterEnergyReading> readings = electricReadingRepository
+                .findByMeter_IdAndCreatedOnGreaterThanEqualAndCreatedOnLessThanOrderByCreatedOnAsc(
+                        meter.getId(), from, to);
+        Map<Long, ElectricMeterEnergyUsageData> usageByReading = usageService.ensureFor(readings);
+        for (ElectricMeterEnergyReading reading : readings) {
+            ElectricMeterEnergyUsageData usage = usageByReading.get(reading.getId());
+            if (usage == null) continue;
+            var response = usageService.toResponse(usage);
+            double kwh = (response.getTotalActiveEnergyImportTariff1()
+                    + response.getTotalActiveEnergyImportTariff2()) / KWH_DIVISOR;
+            int m = reading.getCreatedOn().atZone(zone).getMonthValue();
+            byMonth.get(m).add(kwh);
+        }
+        return byMonth;
+    }
+
+    private Map<Integer, MonthlyValue> energyForMeters(
+            List<ElectricMeter> meters,
+            Map<Integer, Map<Integer, MonthlyValue>> energyByMeter) {
+        Map<Integer, MonthlyValue> result = newMonthMap();
+        for (ElectricMeter meter : meters) {
+            Map<Integer, MonthlyValue> energy = energyByMeter.get(meter.getId());
+            if (energy == null) continue;
+            for (int m = 1; m <= 12; m++) {
+                result.get(m).add(energy.get(m).value, energy.get(m).hasData);
+            }
+        }
+        return result;
+    }
+
+    private Map<Integer, ProductionTotals> productionForCategory(
+            Set<Integer> groupIds,
+            Map<Integer, ProductionTotals> total,
+            Map<Integer, Map<Integer, ProductionTotals>> byGroup) {
+        if (groupIds == null || groupIds.isEmpty()) {
+            return total;
+        }
+        Map<Integer, ProductionTotals> result = newMonthProductionMap();
+        for (int m = 1; m <= 12; m++) {
+            for (Integer groupId : groupIds) {
+                Map<Integer, ProductionTotals> groupMonths = byGroup.get(groupId);
+                if (groupMonths != null) {
+                    result.get(m).mergeFrom(groupMonths.get(m));
+                }
+            }
+        }
+        return result;
+    }
+
+    private Double weightedTarget(
+            int selectedMonth,
+            Map<Integer, ProductionTotals> productionByMonth,
+            Map<Integer, Double> targets) {
+        if (targets == null) return null;
+        double weighted = 0.0;
+        double weight = 0.0;
+        double sum = 0.0;
+        int count = 0;
+        for (int month = 1; month <= selectedMonth; month++) {
+            Double target = targets.get(month);
+            if (target == null) continue;
+            sum += target;
+            count++;
+            double production = productionByMonth.get(month).kg;
+            if (production > 0) {
+                weighted += target * production;
+                weight += production;
+            }
+        }
+        if (count == 0) return null;
+        return weight > 0 ? round(weighted / weight, 6) : round(sum / count, 6);
+    }
+
+    private boolean productionIncomplete(
+            Map<Integer, ProductionTotals> productionByMonth, int selectedMonth) {
+        for (int month = 1; month <= selectedMonth; month++) {
+            if (!productionByMonth.get(month).complete) return true;
+        }
+        return false;
+    }
+
+    private double sumProduction(Map<Integer, ProductionTotals> production, int lastMonth) {
+        double total = 0.0;
+        for (int m = 1; m <= lastMonth; m++) {
+            total += production.get(m).kg;
+        }
+        return total;
+    }
+
+    private Map<Integer, MonthlyValue> newMonthMap() {
+        Map<Integer, MonthlyValue> result = new LinkedHashMap<>();
+        for (int m = 1; m <= 12; m++) result.put(m, new MonthlyValue());
+        return result;
+    }
+
+    private Map<Integer, ProductionTotals> newMonthProductionMap() {
+        Map<Integer, ProductionTotals> result = new LinkedHashMap<>();
+        for (int m = 1; m <= 12; m++) result.put(m, new ProductionTotals());
+        return result;
+    }
+
+    private boolean hasData(Map<Integer, MonthlyValue> values, int lastMonth) {
+        for (int m = 1; m <= lastMonth; m++) {
+            if (values.get(m).hasData) return true;
+        }
+        return false;
+    }
+
+    private double sumMonths(Map<Integer, MonthlyValue> values, int lastMonth) {
+        double total = 0.0;
+        for (int m = 1; m <= lastMonth; m++) total += values.get(m).value;
+        return total;
+    }
+
+    private Double waterToCubicMeters(double value, String unit) {
+        return switch (normalizeUnit(unit)) {
+            case "cubic_meters", "cubic_metres", "m3", "m³" -> value;
+            case "liters", "litres", "liter", "litre", "l" -> value * CUBIC_METERS_PER_LITER;
+            case "milliliters", "millilitres", "ml" -> value / 1_000_000.0;
+            case "gallons", "gallon", "gal" -> value * CUBIC_METERS_PER_GALLON;
+            default -> null;
+        };
+    }
+
+    private Double gasToCubicMeters(double value, String unit) {
+        return switch (normalizeUnit(unit)) {
+            case "cubic_meters", "cubic_metres", "m3", "m³" -> value;
+            case "cubic_feet", "cubic_foot", "ft3" -> value * 0.028316846592;
+            case "mcf" -> value * 28.316846592;
+            default -> null;
+        };
+    }
+
+    private String normalizeUnit(String unit) {
+        return unit == null
+                ? "unknown"
+                : unit.trim().toLowerCase(Locale.ROOT)
+                        .replace(' ', '_')
+                        .replace('-', '_');
+    }
+
+    private Double kg(double quantity, String unit) {
+        return switch (unit) {
+            case "kilograms", "kilogram", "kg", "kgs" -> quantity;
+            case "tons", "ton", "tonnes", "tonne", "t" -> quantity * KG_PER_TON;
+            default -> null;
+        };
+    }
+
+    private int requireYear(Integer year) {
+        int value = year == null ? LocalDate.now().getYear() : year;
+        if (value < 2000 || value > 2100) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Year must be between 2000 and 2100");
+        }
+        return value;
+    }
+
+    private int requireMonth(Integer month) {
+        int value = month == null ? LocalDate.now().getMonthValue() : month;
+        if (value < 1 || value > 12) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Month must be between 1 and 12");
+        }
+        return value;
+    }
+
+    private double round(double value, int decimals) {
+        return BigDecimal.valueOf(value).setScale(decimals, RoundingMode.HALF_UP).doubleValue();
+    }
+
+    private static class MonthlyValue {
+        private double value;
+        private boolean hasData;
+
+        void add(double amount) {
+            value += amount;
+            hasData = true;
+        }
+
+        void add(double amount, boolean data) {
+            value += amount;
+            hasData |= data;
+        }
+    }
+
+    private class ProductionTotals {
+        private double kg;
+        private boolean complete = true;
+        private final Map<String, Double> byUnit = new TreeMap<>();
+
+        void add(double quantity, String unit) {
+            byUnit.merge(unit, quantity, Double::sum);
+            Double kgValue = kg(quantity, unit);
+            if (kgValue == null) {
+                complete = false;
+            } else {
+                kg += kgValue;
+            }
+        }
+
+        void mergeFrom(ProductionTotals other) {
+            if (other == null) return;
+            kg += other.kg;
+            complete &= other.complete;
+            other.byUnit.forEach((unit, value) -> byUnit.merge(unit, value, Double::sum));
+        }
+    }
+}
