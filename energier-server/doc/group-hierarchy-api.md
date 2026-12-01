@@ -27,6 +27,7 @@ Factory
 Rules enforced by the server:
 
 * a member may be in **0..N groups** of its module;
+* a member **cannot** be in both a group and one of its ancestors/sub-groups (the server returns `409 Conflict`); sibling groups are allowed;
 * a group may have **0..N sub-groups**;
 * a group **cannot** become a child of itself or of its own descendant → `400`;
 * deleting a group **re-parents** its sub-groups to its parent and removes its memberships; **members are never deleted**;
@@ -113,7 +114,7 @@ The list endpoint returns **every node flat**; build the tree client-side with `
 | `0` | move to root |
 | `> 0` | move under that group |
 
-Invalid moves return `400` with a readable message (`A group cannot be its own parent`, `Cannot move a group inside its own sub-group`).
+Invalid moves return `400` with a readable message (`A group cannot be its own parent`, `Cannot move a group inside its own sub-group`). A move that would put the same member in both a group and one of its ancestors returns `409 Conflict`.
 
 ### Attach / detach a member
 
@@ -169,6 +170,7 @@ Same block for `gas_group`/`gas_meter` and `product_group`/`product`. Legacy tab
 ## 5. Acceptance checklist
 
 - [ ] Create two root groups, one inside the other, and a member on each level.
+- [ ] Attach the same member to a group and to one of its sub-groups → `409 Conflict`; attaching it to a sibling group succeeds.
 - [ ] The same item appears in two groups; removing it from one keeps it in the other.
 - [ ] Drag a parent into its own child → blocked (client) and `400` (server).
 - [ ] Move a group to root via `parentId: 0`.

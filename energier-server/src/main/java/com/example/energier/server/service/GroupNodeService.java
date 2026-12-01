@@ -18,7 +18,12 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Group trees for every module: a group holds members (meters, compressors,
@@ -77,6 +82,7 @@ public class GroupNodeService {
                 }
                 GroupNode parent = find(companyId, module, request.getParentId());
                 assertNotDescendant(id, parent);
+                assertSubtreeMembersNotInAncestors(node, parent);
                 node.setParent(parent);
             }
         }
@@ -99,6 +105,7 @@ public class GroupNodeService {
         GroupNode node = find(companyId, module, id);
 
         for (GroupNode child : nodeRepository.findAllByParent_Id(id)) {
+            assertSubtreeMembersNotInAncestors(child, node.getParent());
             child.setParent(node.getParent());
             nodeRepository.save(child);
         }
@@ -113,6 +120,7 @@ public class GroupNodeService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "memberId is required");
         }
         if (memberRepository.findByGroup_IdAndMemberId(id, memberId).isEmpty()) {
+            assertMemberNotInRelatedGroup(node, memberId);
             memberRepository.save(GroupMember.builder()
                     .group(node)
                     .memberId(memberId)
@@ -130,6 +138,97 @@ public class GroupNodeService {
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
+
+    /**
+     * A member can live in many groups, but not twice along one branch: if the
+     * group or one of its ancestors/subgroups already contains it, adding it
+     * would duplicate it in the same subtree.
+     */
+    private void assertMemberNotInRelatedGroup(GroupNode node, Integer memberId) {
+        GroupNode ancestor = node.getParent();
+        int guard = 0;
+        while (ancestor != null && guard++ < 100) {
+            if (memberRepository.findByGroup_IdAndMemberId(ancestor.getId(), memberId).isPresent()) {
+                throw memberConflict(node.getModule(), memberId, ancestor, "parent");
+            }
+            ancestor = ancestor.getParent();
+        }
+
+        for (GroupNode descendant : descendants(node.getId())) {
+            if (memberRepository.findByGroup_IdAndMemberId(descendant.getId(), memberId).isPresent()) {
+                throw memberConflict(node.getModule(), memberId, descendant, "subgroup");
+            }
+        }
+    }
+
+    /**
+     * When a group is moved (or a deleted group's children are re-parented),
+     * none of the subtree's members may already exist on the new ancestor chain.
+     */
+    private void assertSubtreeMembersNotInAncestors(GroupNode node, GroupNode newParent) {
+        if (newParent == null) return;
+
+        Set<Integer> subtreeMembers = new HashSet<>(memberIdsOf(node));
+        for (GroupNode descendant : descendants(node.getId())) {
+            subtreeMembers.addAll(memberIdsOf(descendant));
+        }
+        if (subtreeMembers.isEmpty()) return;
+
+        GroupNode cursor = newParent;
+        int guard = 0;
+        while (cursor != null && guard++ < 100) {
+            Set<Integer> ancestorMembers = memberIdsOf(cursor);
+            for (Integer memberId : subtreeMembers) {
+                if (ancestorMembers.contains(memberId)) {
+                    throw memberConflict(node.getModule(), memberId, cursor, "parent");
+                }
+            }
+            cursor = cursor.getParent();
+        }
+    }
+
+    private Set<Integer> memberIdsOf(GroupNode group) {
+        Set<Integer> ids = new HashSet<>();
+        for (GroupMember member : memberRepository.findAllByGroup_Id(group.getId())) {
+            ids.add(member.getMemberId());
+        }
+        return ids;
+    }
+
+    private List<GroupNode> descendants(Integer groupId) {
+        List<GroupNode> result = new ArrayList<>();
+        Deque<Integer> queue = new ArrayDeque<>();
+        queue.add(groupId);
+        int guard = 0;
+        while (!queue.isEmpty() && guard++ < 1000) {
+            for (GroupNode child : nodeRepository.findAllByParent_Id(queue.poll())) {
+                result.add(child);
+                queue.add(child.getId());
+            }
+        }
+        return result;
+    }
+
+    private ResponseStatusException memberConflict(
+            GroupModule module,
+            Integer memberId,
+            GroupNode otherGroup,
+            String relation
+    ) {
+        String label = switch (module) {
+            case ELECTRIC -> "Electric meter";
+            case WATER -> "Water meter";
+            case GAS -> "Gas meter";
+            case PRODUCTION -> "Product";
+            case COMPRESSOR -> "Compressor";
+        };
+        return new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                label + " " + memberId + " is already in the " + relation + " group \""
+                        + otherGroup.getName() + "\". A member cannot be in both a group and its "
+                        + relation + "."
+        );
+    }
 
     private GroupNode find(Integer companyId, GroupModule module, Integer id) {
         return nodeRepository.findByIdAndCompany_IdAndModule(id, companyId, module)
