@@ -43,6 +43,7 @@ public class SolarService {
     private final SolarGroupRepository groupRepository;
     private final SolarReadingRepository readingRepository;
     private final CompanyRepository companyRepository;
+    private final SolarBatteryService batteryService;
 
     public List<SolarPanelResponse> getAll(Integer companyId) {
         return getAll(companyId, false);
@@ -156,6 +157,7 @@ public class SolarService {
 
     public void delete(Integer companyId, Integer id) {
         SolarPanel panel = findPanel(companyId, id);
+        batteryService.detachPanel(panel);
         readingRepository.deleteAllByPanel_Id(panel.getId());
         panelRepository.delete(panel);
     }
@@ -435,6 +437,7 @@ public class SolarService {
                 .efficiency(panel.getEfficiency())
                 .installDate(installDate)
                 .manufacturer(panel.getManufacturer())
+                .batteries(batteryService.forPanel(panel.getId()))
                 .readings(readings.stream()
                         .map(reading -> toReadingResponse(reading, panel.getUnit()))
                         .toList())

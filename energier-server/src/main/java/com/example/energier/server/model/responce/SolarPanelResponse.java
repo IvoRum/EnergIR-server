@@ -29,5 +29,7 @@ public class SolarPanelResponse {
     private double efficiency;
     private String installDate;
     private String manufacturer;
+    /** Active batteries connected to this array; shown under the array in group views. */
+    private java.util.List<SolarBatteryResponse> batteries;
     private java.util.List<SolarReadingResponse> readings;
 }

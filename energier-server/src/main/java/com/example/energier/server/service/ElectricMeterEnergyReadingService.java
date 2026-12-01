@@ -4,6 +4,7 @@ import com.example.energier.server.model.request.CreateElectricMeterEnergyReadin
 import com.example.energier.server.model.request.CreateMeterReadingRequest;
 import com.example.energier.server.model.request.UpdateElectricMeterEnergyReadingRequest;
 import com.example.energier.server.model.responce.ElectricMeterEnergyReadingResponse;
+import com.example.energier.server.model.responce.PagedResponse;
 import com.example.energier.server.persistence.ElectricMeter;
 import com.example.energier.server.persistence.ElectricMeterEnergyReading;
 import com.example.energier.server.persistence.ElectricMeterEnergyUsageData;
@@ -11,14 +12,19 @@ import com.example.energier.server.repository.ElectricMeterEnergyReadingReposito
 import com.example.energier.server.repository.DeviceRepository;
 import com.example.energier.server.repository.ElectricMeterRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @Transactional
@@ -256,6 +262,57 @@ public class ElectricMeterEnergyReadingService {
         return readings.stream()
                 .map(reading -> toResponse(reading, usageByReading.get(reading.getId())))
                 .toList();
+    }
+
+    /** Paginated history, newest-first by default, with an optional period. */
+    public PagedResponse<ElectricMeterEnergyReadingResponse> getHistoryPage(
+            Integer meterId,
+            Instant from,
+            Instant to,
+            int page,
+            int size,
+            String order
+    ) {
+        if (!meterRepository.existsById(meterId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Meter with id " + meterId + " not found");
+        }
+
+        Sort.Direction direction;
+        if ("asc".equalsIgnoreCase(order)) {
+            direction = Sort.Direction.ASC;
+        } else if ("desc".equalsIgnoreCase(order)) {
+            direction = Sort.Direction.DESC;
+        } else {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "order must be asc or desc");
+        }
+
+        Pageable pageable = PageRequest.of(
+                page,
+                size,
+                Sort.by(direction, "createdOn").and(Sort.by(direction, "id"))
+        );
+        Instant fromInstant = from != null ? from : Instant.EPOCH;
+        Instant toInstant = to != null ? to : Instant.now().plus(1, ChronoUnit.DAYS);
+
+        Page<ElectricMeterEnergyReading> result =
+                readingRepository.findPageByMeterAndCreatedOnBetween(
+                        meterId, fromInstant, toInstant, pageable);
+
+        Map<Long, ElectricMeterEnergyUsageData> usageByReading =
+                usageService.ensureFor(result.getContent());
+        List<ElectricMeterEnergyReadingResponse> content = result.getContent().stream()
+                .map(reading -> toResponse(reading, usageByReading.get(reading.getId())))
+                .toList();
+
+        return PagedResponse.<ElectricMeterEnergyReadingResponse>builder()
+                .content(content)
+                .page(result.getNumber())
+                .size(result.getSize())
+                .totalElements(result.getTotalElements())
+                .totalPages(result.getTotalPages())
+                .first(result.isFirst())
+                .last(result.isLast())
+                .build();
     }
 
     private ElectricMeterEnergyReadingResponse toResponse(ElectricMeterEnergyReading reading) {

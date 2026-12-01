@@ -4,6 +4,7 @@ import com.example.energier.server.model.request.CreateElectricMeterEnergyReadin
 import com.example.energier.server.model.request.CreateMeterReadingRequest;
 import com.example.energier.server.model.request.UpdateElectricMeterEnergyReadingRequest;
 import com.example.energier.server.model.responce.ElectricMeterEnergyReadingResponse;
+import com.example.energier.server.model.responce.PagedResponse;
 import com.example.energier.server.service.CompanyService;
 import com.example.energier.server.service.ElectricMeterEnergyReadingService;
 import com.example.energier.server.service.ElectricMeterService;
@@ -61,6 +62,26 @@ public class ElectricMeterEnergyReadingController {
     }
 
     /** Corrects one stored reading (cumulative counters and/or timestamp). */
+    /** Paginated history. Newest first by default; `from`/`to` are ISO instants. */
+    @GetMapping("/api/v1/meters/{meterId}/readings/page")
+    public ResponseEntity<PagedResponse<ElectricMeterEnergyReadingResponse>> getHistoryPage(
+            Authentication authentication,
+            @PathVariable Integer meterId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "desc") String order,
+            @RequestParam(required = false) Instant from,
+            @RequestParam(required = false) Instant to
+    ) {
+        Integer companyId = companyService.requireCompanyId(authentication.getName());
+        electricMeterService.getById(companyId, meterId);
+
+        int effectivePage = Math.max(0, page);
+        int effectiveSize = Math.min(Math.max(1, size), 200);
+        return ResponseEntity.ok(
+                readingService.getHistoryPage(meterId, from, to, effectivePage, effectiveSize, order));
+    }
+
     @PutMapping("/api/v1/meters/{meterId}/readings/{readingId}")
     public ResponseEntity<ElectricMeterEnergyReadingResponse> updateReading(
             Authentication authentication,
