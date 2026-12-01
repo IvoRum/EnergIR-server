@@ -17,4 +17,6 @@ public class CreateElectricMeterRequest {
     private String manufacturer;
     private String model;
     private Boolean main;
+    /** One of the ELECTRICITY_* KPI codes, or NONE/null for no per-meter KPI. */
+    private String kpiCategory;
 }

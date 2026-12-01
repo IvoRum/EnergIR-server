@@ -1,5 +1,6 @@
 package com.example.energier.server.persistence;
 
+import com.example.energier.server.model.KpiCode;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -58,6 +59,14 @@ public class ElectricMeter {
     /** Soft delete: archived meters keep their readings but leave the active list. */
     @Column(name = "archived")
     private Boolean archived;
+
+    /**
+     * ISO 50001 KPI category chosen by the client for this meter. Null means the
+     * meter still counts in the total electricity KPI but has no per-meter KPI.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "kpi_category", length = 40)
+    private KpiCode kpiCategory;
 
     /**
      * Optional multiplier applied to this meter's usage before it is returned

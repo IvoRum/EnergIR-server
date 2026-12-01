@@ -25,6 +25,8 @@ public class ElectricMeterResponse {
     private boolean active;
     /** True for the company's main meter; only one meter per company can be main. */
     private boolean main;
+    /** ISO 50001 KPI category, or null when this meter has no per-meter KPI. */
+    private String kpiCategory;
     /** Usage multiplier configured for this meter, or null when none is set. */
     private Double coefficient;
     private Instant createdOn;

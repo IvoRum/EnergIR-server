@@ -1,5 +1,6 @@
 package com.example.energier.server.service;
 
+import com.example.energier.server.model.KpiCode;
 import com.example.energier.server.model.request.CreateElectricMeterRequest;
 import com.example.energier.server.model.request.UpdateElectricMeterRequest;
 import com.example.energier.server.model.responce.ElectricMeterEnergyReadingResponse;
@@ -299,6 +300,7 @@ public class ElectricMeterService {
                 .model(request.getModel())
                 .active(true)
                 .main(main)
+                .kpiCategory(parseMeterKpiCategory(request.getKpiCategory()))
                 .createdOn(Instant.now())
                 .build();
 
@@ -336,6 +338,10 @@ public class ElectricMeterService {
             meter.setMain(request.getMain());
             changed = true;
         }
+        if (request.getKpiCategory() != null) {
+            meter.setKpiCategory(parseMeterKpiCategory(request.getKpiCategory()));
+            changed = true;
+        }
 
         if (!changed) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No fields to update");
@@ -364,6 +370,27 @@ public class ElectricMeterService {
         ElectricMeter meter = findOrThrow(companyId, id);
         meter.setCoefficient(null);
         return toResponse(electricMeterRepository.save(meter));
+    }
+
+    /** Parses a meter KPI category; blank/NONE clears it. */
+    private KpiCode parseMeterKpiCategory(String value) {
+        if (value == null || value.isBlank() || "NONE".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        try {
+            KpiCode code = KpiCode.from(value);
+            if (code == null) {
+                return null;
+            }
+            if (!code.isElectricMeterCategory()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Only ELECTRICITY_* codes can be assigned to an electric meter");
+            }
+            return code;
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
     }
 
     /** Clears the main flag on every other meter of the company. */
@@ -404,6 +431,7 @@ public class ElectricMeterService {
                 .model(meter.getModel())
                 .active(meter.isActive())
                 .main(Boolean.TRUE.equals(meter.getMain()))
+                .kpiCategory(meter.getKpiCategory() != null ? meter.getKpiCategory().name() : null)
                 .coefficient(meter.getCoefficient())
                 .createdOn(meter.getCreatedOn())
                 .latestReading(latest != null ? toReadingResponse(latest) : null)

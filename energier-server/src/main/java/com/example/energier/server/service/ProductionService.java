@@ -1,5 +1,6 @@
 package com.example.energier.server.service;
 
+import com.example.energier.server.model.ProductionKpiGroup;
 import com.example.energier.server.model.request.CreateProductGroupRequest;
 import com.example.energier.server.model.request.CreateProductRequest;
 import com.example.energier.server.model.request.CreateProductionRecordRequest;
@@ -187,6 +188,7 @@ public class ProductionService {
         if (request.getName() != null) group.setName(requireText(request.getName(), "Group name"));
         if (request.getDescription() != null) group.setDescription(trimToNull(request.getDescription()));
         if (request.getColor() != null) group.setColor(defaultIfBlank(request.getColor(), group.getColor()));
+        if (request.getKpiGroup() != null) group.setKpiGroup(parseKpiGroup(request.getKpiGroup()));
 
         return toGroupResponse(productGroupRepository.save(group));
     }
@@ -220,6 +222,7 @@ public class ProductionService {
                 .name(requireText(request.getName(), "Group name"))
                 .description(trimToNull(request.getDescription()))
                 .color(defaultIfBlank(request.getColor(), "#f97316"))
+                .kpiGroup(parseKpiGroup(request.getKpiGroup()))
                 .createdOn(Instant.now())
                 .build();
 
@@ -331,6 +334,16 @@ public class ProductionService {
                 .name(group.getName())
                 .description(group.getDescription())
                 .color(group.getColor())
+                .kpiGroup(group.getKpiGroup() != null ? group.getKpiGroup().name() : null)
                 .build();
+    }
+
+    /** Parses an optional production KPI bucket; null or NONE clears it. */
+    private ProductionKpiGroup parseKpiGroup(String value) {
+        try {
+            return ProductionKpiGroup.from(value);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
     }
 }
