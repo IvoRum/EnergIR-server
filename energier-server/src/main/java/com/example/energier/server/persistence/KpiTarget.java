@@ -1,6 +1,5 @@
 package com.example.energier.server.persistence;
 
-import com.example.energier.server.model.KpiCode;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -38,9 +37,9 @@ public class KpiTarget {
     @JoinColumn(name = "company_id", nullable = false)
     private Company company;
 
-    @Enumerated(EnumType.STRING)
+    /** WATER, GAS or ELECTRICITY. Stored as text so legacy rows stay readable. */
     @Column(name = "kpi_code", nullable = false, length = 40)
-    private KpiCode code;
+    private String code;
 
     @Column(name = "target_year", nullable = false)
     private int year;
@@ -60,4 +59,8 @@ public class KpiTarget {
 
     @Column(name = "updated_on", nullable = false)
     private Instant updatedOn;
+
+    /** Username/email of the last user who changed this target. */
+    @Column(name = "updated_by", length = 200)
+    private String updatedBy;
 }

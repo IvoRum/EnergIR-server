@@ -1,7 +1,7 @@
 # Energy KPI API (ISO 50001)
 
-The KPI dashboard computes energy intensity from the company's own meter
-readings and production records.
+The KPI dashboard computes energy intensity from the company's meter readings
+and production records.
 
 ```text
 actual    = energy consumption / production
@@ -10,9 +10,11 @@ deviation = (actual - target) / target
 
 All KPI values are company-scoped and require the normal Bearer JWT.
 
-## KPI structure
+## Fixed and client-defined KPIs
 
-### Top-level metrics
+### Fixed company metrics
+
+These three are the same for every company:
 
 | Code | Energy | Production | Default target |
 |---|---|---|---|
@@ -23,105 +25,136 @@ All KPI values are company-scoped and require the normal Bearer JWT.
 Total electricity uses the main electric meter when one is flagged. If there is
 no main meter, it is the sum of every active electric meter.
 
-### Per-electric-meter categories
+### Client-defined electric categories
 
-Each electric meter can be assigned one `kpiCategory`. The category decides the
-production denominator and target:
+Electric breakdowns are **not hardcoded**. The client creates categories and
+assigns electric meters to them.
 
-| Meter category | Production denominator | Default target |
-|---|---|---|
-| `ELECTRICITY_MKP` | MKP production | `0.13936410411062536` |
-| `ELECTRICITY_UHT` | UHT production | `0.09832340248261807` |
-| `ELECTRICITY_PRIEMNO` | total production | no target |
-| `ELECTRICITY_ICE_WATER` | total production | `0.07179778305181535` |
-| `ELECTRICITY_COLD_ROOMS` | MKP production | `0.044935613151201204` |
-| `ELECTRICITY_COMPRESSORS` | total production | `0.055966608238847367` |
-| `ELECTRICITY_OTHER` | total production | no target |
+```text
+kpi_category
+  id, company_id, code, name, unit, archived, created_by, created_on, updated_on
 
-`MKP production` = products in product groups tagged `MKP`.  
-`UHT production` = products in product groups tagged `UHT`.  
-`total production` = every production record, regardless of group.
+kpi_category_meter
+  category_id, meter_id
 
-## Setup
+kpi_category_production_group
+  category_id, product_group_id
+```
 
-### Assign a KPI category to an electric meter
+- `code` is a stable slug, unique inside the company.
+- A category can contain any number of the company's electric meters.
+- The same meter may be assigned to more than one category.
+- If `kpi_category_production_group` has rows, the category uses the production
+  of those product groups as its denominator.
+- If it has no rows, the category uses **total production**.
+- Categories are archived, not deleted, so historical targets and KPI history
+  remain intact.
 
-Create:
+## Category management
+
+### List categories
 
 ```http
-POST /api/v1/meters
+GET /api/v1/kpis/categories
+```
+
+Returns each category with `meterIds`, `meterNames`, `productionGroupIds` and
+`productionGroupNames`.
+
+### Create a category
+
+```http
+POST /api/v1/kpis/categories
 Content-Type: application/json
 
 {
-  "edgeId": "edge-1",
-  "edgeMeterId": 42,
-  "address": 1,
-  "name": "MKP main",
-  "manufacturer": "Siemens",
-  "model": "PAC3120",
-  "main": false,
-  "kpiCategory": "ELECTRICITY_MKP"
+  "name": "MKP",
+  "code": "mkp",
+  "unit": "kWh/kg",
+  "meterIds": [3, 8],
+  "productionGroupIds": [12, 14]
 }
 ```
 
-Update:
+- `name` is required.
+- `code` is optional; it is generated from the name when omitted.
+- `meterIds` must be electric meters belonging to the same company.
+- `productionGroupIds` are optional. Empty means total production.
+- `unit` defaults to `kWh/kg`.
+
+### Read / update / archive
 
 ```http
-PUT /api/v1/meters/{meterId}
-Content-Type: application/json
-
-{ "kpiCategory": "ELECTRICITY_MKP" }
+GET    /api/v1/kpis/categories/{id}
+PUT    /api/v1/kpis/categories/{id}
+DELETE /api/v1/kpis/categories/{id}
 ```
 
-Send `"kpiCategory": "NONE"` to clear it. Only `ELECTRICITY_*` codes are
-accepted on a meter. A meter without a category still counts in the total
-electricity KPI but does not appear in the per-meter breakdown.
+`PUT` accepts `name`, `unit`, `archived`, `meterIds` and
+`productionGroupIds`. Omitted lists keep the current assignments; sending a
+list replaces the whole assignment.
 
-### Tag production groups
+`DELETE` archives the category. Targets and history are retained.
 
-Use the existing product-group endpoints and send `kpiGroup`:
+## Targets
 
-```http
-PUT /api/v1/production/groups/{groupId}
-Content-Type: application/json
+### Fixed metrics
 
-{ "kpiGroup": "MKP" }
-```
-
-Allowed values are `MKP`, `UHT`, and `NONE`. A product belongs to at most one
-product group, so the two denominators cannot overlap by accident.
-
-### Targets
-
-Targets are stored per company, KPI code, year and month.
+Targets are stored per company, metric, year and month.
 
 ```http
 GET /api/v1/kpis/targets?year=2025
-```
-
-Returns all categories for all 12 months, merging saved rows with the ISO
-defaults. `explicit` is true when the value comes from a saved row.
-
-Bulk upsert:
-
-```http
 PUT /api/v1/kpis/targets
-Content-Type: application/json
-
-[
-  { "code": "ELECTRICITY", "year": 2025, "month": 1, "target": 0.24 },
-  { "code": "ELECTRICITY_MKP", "year": 2025, "month": 1, "target": 0.139364 }
-]
-```
-
-Seed explicit defaults for a year:
-
-```http
 POST /api/v1/kpis/targets/defaults?year=2025
 ```
 
-A target of `0` means "no target". The KPI response then has `target: null`,
-`deviation: null`, and status `NO_TARGET`.
+```json
+[
+  { "code": "ELECTRICITY", "year": 2025, "month": 1, "target": 0.24 },
+  { "code": "WATER", "year": 2025, "month": 1, "target": 0.0047 }
+]
+```
+
+A target of `0` means "no target".
+
+### Client-defined categories
+
+```http
+GET /api/v1/kpis/categories/{categoryId}/targets?year=2025
+PUT /api/v1/kpis/categories/{categoryId}/targets
+GET /api/v1/kpis/categories/{categoryId}/targets/history?year=2025&month=5
+```
+
+Bulk upsert:
+
+```json
+[
+  {
+    "year": 2025,
+    "month": 5,
+    "target": 0.14,
+    "unit": "kWh/kg",
+    "reason": "Initial target"
+  }
+]
+```
+
+Custom categories have no hidden default target. Until a target is set, the
+KPI response has `target: null` and status `NO_TARGET`.
+
+### Target audit trail
+
+Every real target change is append-only:
+
+- Fixed metrics → `kpi_target_history`
+- Client categories → `kpi_category_target_history`
+
+Each row records old/new value, old/new unit, `CREATE` / `UPDATE` / `CLEAR` /
+`SEED`, user, timestamp and optional reason. No-op updates do not write history.
+
+```http
+GET /api/v1/kpis/targets/history?year=2025&month=5&code=ELECTRICITY
+```
 
 ## KPI endpoint
 
@@ -133,10 +166,9 @@ GET /api/v1/kpis/energy?year=2025&month=5
 
 The response contains:
 
-- `water`, `gas`, `electricity` — top-level rows
-- `electricityCategories` — one row for each of the seven categories, even when
-  no meter is assigned
-- `electricityMeters` — one row per active electric meter with a `kpiCategory`
+- `water`, `gas`, `electricity` — fixed top-level rows
+- `electricityCategories` — **only the client-defined categories**
+- `electricityMeters` — one row per assigned meter inside its category
 - `warnings` — company-level data-quality warnings
 
 Each row has `month` (selected month), `ytd` (January through the selected
@@ -146,63 +178,41 @@ month), and a 12-entry `monthly` series.
 {
   "year": 2025,
   "month": 5,
-  "monthFrom": "...",
-  "monthTo": "...",
-  "ytdFrom": "...",
-  "ytdTo": "...",
   "water": { "...": "..." },
   "gas": { "...": "..." },
   "electricity": {
     "code": "ELECTRICITY",
     "name": "Electricity",
+    "categoryId": null,
     "meterId": null,
     "meterName": null,
     "meterCount": 7,
     "unit": "kWh/kg",
-    "month": {
-      "energy": 64407.392,
-      "energyUnit": "kWh",
-      "productionKg": 306851.64,
-      "productionByUnit": { "kilograms": 306851.64 },
-      "productionComplete": true,
-      "actual": 0.209898,
-      "target": 0.24,
-      "deviation": -0.125427,
-      "deviationPercent": -12.54,
-      "status": "UNDER_TARGET"
-    },
-    "ytd": {
-      "energy": 419598.906,
-      "energyUnit": "kWh",
-      "productionKg": 2110268.4,
-      "productionByUnit": { "kilograms": 2110268.4 },
-      "productionComplete": true,
-      "actual": 0.198837,
-      "target": 0.24,
-      "deviation": -0.171514,
-      "deviationPercent": -17.15,
-      "status": "UNDER_TARGET"
-    },
-    "monthly": [
-      { "month": 1, "value": { "...": "..." } }
-    ],
+    "month": { "...": "..." },
+    "ytd": { "...": "..." },
+    "monthly": [ "..." ],
     "warnings": []
   },
   "electricityCategories": [
     {
-      "code": "ELECTRICITY_MKP",
-      "name": "Electricity - MKP",
-      "meterCount": 1,
+      "code": "mkp",
+      "name": "MKP",
+      "categoryId": 4,
+      "meterCount": 2,
+      "unit": "kWh/kg",
       "month": { "...": "..." },
-      "ytd": { "...": "..." }
+      "ytd": { "...": "..." },
+      "monthly": [ "..." ],
+      "warnings": []
     }
   ],
   "electricityMeters": [
     {
-      "code": "ELECTRICITY_MKP",
-      "name": "MKP main",
+      "code": "mkp",
+      "name": "MKP meter 1",
+      "categoryId": 4,
       "meterId": 3,
-      "meterName": "MKP main",
+      "meterName": "MKP meter 1",
       "meterCount": 1,
       "month": { "...": "..." },
       "ytd": { "...": "..." }
@@ -212,51 +222,47 @@ month), and a 12-entry `monthly` series.
 }
 ```
 
-Convenience endpoint for only the electric meter rows:
-
-```http
-GET /api/v1/kpis/electricity/meters?year=2025&month=5
-```
+The number and names of `electricityCategories` are entirely driven by the
+client's `kpi_category` rows.
 
 ## Calculation rules
 
-- **Monthly** actual uses that month's energy divided by that month's
-  production.
-- **YTD** actual uses the sum of energy from January through the selected month
-  divided by the sum of production over the same months. It is not the average
-  of the monthly KPIs.
-- The YTD target is the production-weighted average of the monthly targets. For
-  a constant target this is simply the same target.
-- `NO_DATA` means no energy readings in the period.
-- `NO_PRODUCTION` means the production denominator is zero.
-- `INCOMPLETE_PRODUCTION` means some production in the denominator uses a unit
-  other than kilograms or tons. The kg-only total and the raw `productionByUnit`
-  breakdown are still returned, but no mixed-unit KPI is calculated.
-- `NO_TARGET` means the category has no target (target 0 or missing).
+- **Monthly** actual = month energy / month production.
+- **YTD** actual = January–selected month energy / January–selected month
+  production. It is not an average of monthly KPIs.
+- The YTD target is the production-weighted average of monthly targets.
+- `NO_DATA` — no energy readings in the period.
+- `NO_PRODUCTION` — production denominator is zero.
+- `INCOMPLETE_PRODUCTION` — some production uses a unit other than kilograms
+  or tons; kg-only production and `productionByUnit` are still returned.
+- `NO_TARGET` — no target set for the category.
 - `UNDER_TARGET` / `OVER_TARGET` / `ON_TARGET` compare actual to target.
-- Future months in the yearly series have `NO_DATA`; they are not shown as zero
-  consumption.
+- Future months have `NO_DATA`; they are not treated as zero consumption.
 
 ### Units
 
-- Electric readings are cumulative counters; the existing usage deltas are
-  used, including the meter coefficient, then converted from the stored
-  watt-like value to kWh by dividing by 1000.
-- Water readings are converted to m³ from `cubic_meters`, `liters`,
-  `milliliters`, or `gallons`. Unknown units are excluded and reported in
-  `warnings`.
-- Gas readings are converted to m³ from `cubic_meters`, `cubic_feet`, or `mcf`.
-  `therms` are energy, not volume, so they are excluded and reported.
+- Electric readings use the existing usage deltas and meter coefficient, then
+  convert the stored watt-like counter to kWh by dividing by 1000.
+- Water is converted to m³ from `cubic_meters`, `liters`, `milliliters` or
+  `gallons`.
+- Gas is converted to m³ from `cubic_meters`, `cubic_feet` or `mcf`.
 - Production is converted to kg from `kilograms` and `tons`. Other units are
-  returned in `productionByUnit` but excluded from the kg denominator; the
-  period is marked `productionComplete: false`.
+  returned in `productionByUnit` but excluded from the kg denominator.
 
-### Total electricity vs meter breakdown
+## Group KPI endpoint
 
-When a main meter exists, the `ELECTRICITY` row uses the main meter's readings.
-The per-meter rows still show every assigned meter, and the response adds a
-warning when the main meter total differs from the sum of the active meters.
-Without a main meter, the total is the sum of the active meters.
+```http
+GET /api/v1/kpis/electricity/groups?year=2025&month=5
+GET /api/v1/kpis/electricity/groups/{groupId}?year=2025&month=5
+```
+
+Each group row includes its direct members plus descendant groups, with meters
+deduplicated. `categories` contains only client-defined categories that have at
+least one assigned meter inside that group.
+
+- One category in the group → top-level actual/target/status mirror it.
+- Multiple categories → `status: "MIXED_CATEGORIES"`.
+- No categories → `status: "NO_CATEGORIES"`.
 
 ## Workbook validation
 
@@ -264,20 +270,18 @@ The 2025 ISO 50001 sheet gives this validation case for January–May:
 
 | Value | Sheet | Expected API |
 |---|---:|---:|
-| Electricity | 419,598.906 kWh | `ytd.energy` |
-| Production | 2,110,268.4 kg | `ytd.productionKg` |
-| Actual | 0.198836748 | `ytd.actual` |
-| Target | 0.24 | `ytd.target` |
-| Deviation | -17.15% | `ytd.deviationPercent` |
-
-The monthly values from the sheet can be used in tests for the selected month.
+| Electricity | 419,598.906 kWh | `electricity.ytd.energy` |
+| Production | 2,110,268.4 kg | `electricity.ytd.productionKg` |
+| Actual | 0.198836748 | `electricity.ytd.actual` |
+| Target | 0.24 | `electricity.ytd.target` |
+| Deviation | -17.15% | `electricity.ytd.deviationPercent` |
 
 ## Notes
 
 - Archived electric, water and gas meters are excluded.
-- Production records are included regardless of whether the product is archived.
-- Product units other than kg/tons are deliberately not mixed into the kg KPI.
-- Month boundaries use the server's default time zone, matching the existing
-  total-energy endpoints.
-- KPI values are calculated on demand from readings and production records;
-  there is no monthly snapshot table in this version.
+- Production records are included regardless of whether the product is
+  archived.
+- Month boundaries use the server's default time zone.
+- KPI values are calculated on demand; no snapshot table is used.
+- The old fixed electric categories and `kpiCategory` field on meters are gone.
+  Electric breakdowns are only the client-defined `kpi_category` rows.

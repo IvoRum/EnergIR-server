@@ -1,6 +1,5 @@
 package com.example.energier.server.persistence;
 
-import com.example.energier.server.model.ProductionKpiGroup;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -32,14 +31,6 @@ public class ProductGroup {
 
     /** Hex color used by the dashboard, e.g. #f97316. */
     private String color;
-
-    /**
-     * Optional ISO 50001 production bucket. Products in an MKP-tagged group
-     * count toward the MKP production denominator; UHT-tagged groups toward UHT.
-     */
-    @Enumerated(EnumType.STRING)
-    @Column(name = "kpi_group", length = 20)
-    private ProductionKpiGroup kpiGroup;
 
     @Column(name = "created_on", nullable = false)
     private Instant createdOn;

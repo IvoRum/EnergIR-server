@@ -19,4 +19,6 @@ public class KpiTargetRequest {
     private Double target;
     /** Optional; defaults to the category's unit. */
     private String unit;
+    /** Recommended when changing an already-set target; recorded in history. */
+    private String reason;
 }

@@ -15,6 +15,8 @@ import java.util.List;
 public class KpiValueResponse {
     private String code;
     private String name;
+    /** Client-defined category id; null for the fixed Water/Gas/Electricity rows. */
+    private Long categoryId;
     /** Null for top-level and category rows. */
     private Integer meterId;
     /** Null for top-level and category rows. */

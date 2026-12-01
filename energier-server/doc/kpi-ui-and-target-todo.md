@@ -4,11 +4,13 @@ This document covers the remaining KPI work across the server and the interface.
 
 The server already has the KPI calculation foundation:
 
-- Electric meter `kpiCategory`
-- Product group `kpiGroup` (`MKP` / `UHT`)
-- Water, Gas and Electricity KPIs
-- Per-meter and per-category electric breakdowns
-- Per-category, per-month targets
+- Fixed Water, Gas and Electricity KPIs
+- Client-defined KPI categories in `kpi_category`
+- Category → electric-meter assignments in `kpi_category_meter`
+- Optional category production denominators in
+  `kpi_category_production_group`
+- Per-category and per-meter electric breakdowns
+- Per-category, per-month targets with append-only history
 - Monthly + YTD values and deviations
 - Workbook validation example and tests
 
@@ -61,37 +63,51 @@ Commit: `1ab2b6c` — `feat(api): ISO 50001 energy KPIs`
 
 ## 2. Server work
 
-### 2.1 Target audit trail
+### 2.0 Client-defined KPI category tables
 
-Add an append-only target history table.
-
-Suggested entity/table:
+Electric breakdowns are not enum values. They are stored in:
 
 ```text
-kpi_target_history
-  id                 bigint
-  company_id         integer
-  kpi_code           varchar
-  target_year        integer
-  target_month       integer
-  old_value          double precision
-  new_value          double precision
-  old_unit           varchar
-  new_unit           varchar
-  change_type        varchar   -- CREATE | UPDATE | CLEAR | SEED
-  changed_by         varchar   -- authenticated username/email
-  changed_at         timestamp
-  reason             varchar
+kpi_category
+  id, company_id, code, name, unit, archived, created_by, created_on, updated_on
+
+kpi_category_meter
+  category_id, meter_id
+
+kpi_category_production_group
+  category_id, product_group_id
+```
+
+- A category can contain any number of the company's electric meters.
+- Empty production-group selection means total production.
+- Categories are archived, not deleted.
+
+### 2.1 Target audit trail
+
+Two append-only audit tables:
+
+```text
+kpi_target_history              -- fixed WATER / GAS / ELECTRICITY targets
+  company_id, kpi_code, target_year, target_month,
+  old_value, new_value, old_unit, new_unit,
+  change_type, changed_by, changed_at, reason
+
+kpi_category_target_history     -- client-defined category targets
+  category_id, target_year, target_month,
+  old_value, new_value, old_unit, new_unit,
+  change_type, changed_by, changed_at, reason
 ```
 
 Rules:
 
-- `PUT /api/v1/kpis/targets` writes one history row for every actual change.
+- `PUT /api/v1/kpis/targets` audits fixed-metric changes.
+- `PUT /api/v1/kpis/categories/{id}/targets` audits category changes.
 - No-op updates (same value) do not create a history row.
 - First set of a target is `CREATE`.
 - Changing a value is `UPDATE`.
 - Setting the target to `0` / no target is `CLEAR`.
-- Seeding default rows is `SEED` with `changed_by = "system"`.
+- Fixed-metric defaults can be materialised with `SEED` and
+  `changed_by = "system"`.
 - Never delete or rewrite history rows.
 
 Add to `kpi_target`:
@@ -141,7 +157,9 @@ Response per group:
   "status": "UNDER_TARGET",
   "categories": [
     {
-      "code": "ELECTRICITY_MKP",
+      "code": "mkp",
+      "name": "MKP",
+      "categoryId": 4,
       "meterCount": 3,
       "month": { "...": "..." },
       "ytd": { "...": "..." }
@@ -351,58 +369,58 @@ Do not calculate group KPI on the client. Use
 
 File: `components/energy/meter-detail.tsx`
 
-Add a KPI panel near the top for the meter's `kpiCategory`.
+Add a KPI panel near the top for each client-defined category the meter
+belongs to.
 
-If the meter has no category:
+If the meter belongs to no category:
 
 - show “No KPI category assigned”
-- offer a link/settings action to assign one
+- offer a link to the KPI category manager
 
-### 3.6 Meter settings
-
-Files:
-
-- `components/energy/meter-form.tsx`
-- `components/energy/meter-settings-dialog.tsx`
-- `components/energy/create-meter-dialog.tsx`
-- `lib/meter-data.ts`
-- `lib/services/meter-service.ts`
-
-Add a KPI category selector:
-
-```text
-No KPI
-ELECTRICITY_MKP
-ELECTRICITY_UHT
-ELECTRICITY_PRIEMNO
-ELECTRICITY_ICE_WATER
-ELECTRICITY_COLD_ROOMS
-ELECTRICITY_COMPRESSORS
-ELECTRICITY_OTHER
-```
-
-Persist it through the existing create/update meter calls.
-
-### 3.7 Product group settings
+### 3.6 Meter detail and category assignment
 
 Files:
 
-- `components/production/product-group-*`
-- `lib/production-data.ts`
-- production group service
+- `components/energy/meter-detail.tsx`
+- `components/energy/meter-list.tsx`
+- `lib/services/kpi-service.ts`
 
-Add an `kpiGroup` selector:
+The meter no longer has a fixed `kpiCategory` field. Instead:
 
-```text
-None
-MKP
-UHT
+- Meter detail shows every client-defined KPI category the meter belongs to.
+- Category assignment is managed from the category screen (choose the meters
+  that belong to the category), not from a fixed dropdown on the meter.
+- A meter may belong to multiple categories.
+- Empty assignments are allowed; the meter still counts in total electricity.
+
+### 3.7 KPI category settings
+
+Files:
+
+- new `components/kpi/kpi-category-dialog.tsx`
+- new `components/kpi/kpi-category-manager.tsx`
+- `lib/services/kpi-service.ts`
+
+Category create/edit dialog:
+
+- Name
+- Code (optional; generated from name)
+- Unit (default `kWh/kg`)
+- Electric meters multi-select
+- Production groups multi-select (optional; empty = total production)
+- Archive action
+
+API:
+
+```http
+GET  /api/v1/kpis/categories
+POST /api/v1/kpis/categories
+PUT  /api/v1/kpis/categories/{id}
+DELETE /api/v1/kpis/categories/{id}
 ```
 
-Persist it through the existing product group create/update calls.
-
-Without this, MKP/UHT/Cold rooms KPIs will have zero production and will show
-warnings.
+Do not add a `kpiGroup` selector to product groups. Production denominators are
+selected per category with `productionGroupIds`.
 
 ### 3.8 Target dialog
 
@@ -496,8 +514,8 @@ Changed at            Changed by       Old       New       Reason
 
 ### Meter detail
 
-- [ ] Meter KPI uses its assigned `kpiCategory`.
-- [ ] Meter without category shows the assignment prompt.
+- [ ] Meter KPI shows every client-defined category the meter belongs to.
+- [ ] Meter without a category shows the assignment prompt.
 - [ ] Meter coefficient is reflected in kWh.
 
 ### Targets
@@ -546,5 +564,6 @@ Changed at            Changed by       Old       New       Reason
 5. Interface: `KpiPanel` + `KpiTargetDialog` + history.
 6. Interface: Home KPI section.
 7. Interface: group cards + group detail + meter detail.
-8. Interface: meter KPI category selector and product group MKP/UHT selector.
+8. Interface: KPI category manager (create category, choose meters, choose
+   production groups) and category display on meter detail.
 9. QA and visual consistency pass.

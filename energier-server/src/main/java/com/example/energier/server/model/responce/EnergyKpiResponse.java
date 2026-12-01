@@ -28,9 +28,9 @@ public class EnergyKpiResponse {
     private KpiValueResponse gas;
     private KpiValueResponse electricity;
 
-    /** One row per ELECTRICITY_* category, even when no meter is assigned. */
+    /** One row per client-defined electric KPI category. */
     private List<KpiValueResponse> electricityCategories;
-    /** One row per electric meter that has a kpiCategory. */
+    /** One row per assigned electric meter inside its client-defined category. */
     private List<KpiValueResponse> electricityMeters;
 
     private List<String> warnings;

@@ -1,18 +1,22 @@
 package com.example.energier.server;
 
-import com.example.energier.server.model.KpiCode;
-import com.example.energier.server.model.ProductionKpiGroup;
 import com.example.energier.server.model.responce.EnergyKpiResponse;
 import com.example.energier.server.model.responce.KpiValueResponse;
 import com.example.energier.server.persistence.Company;
 import com.example.energier.server.persistence.ElectricMeter;
 import com.example.energier.server.persistence.ElectricMeterEnergyReading;
+import com.example.energier.server.persistence.KpiCategory;
+import com.example.energier.server.persistence.KpiCategoryMeter;
+import com.example.energier.server.persistence.KpiCategoryTarget;
 import com.example.energier.server.persistence.Product;
 import com.example.energier.server.persistence.ProductGroup;
 import com.example.energier.server.persistence.ProductionRecord;
 import com.example.energier.server.repository.CompanyRepository;
 import com.example.energier.server.repository.ElectricMeterEnergyReadingRepository;
 import com.example.energier.server.repository.ElectricMeterRepository;
+import com.example.energier.server.repository.KpiCategoryMeterRepository;
+import com.example.energier.server.repository.KpiCategoryRepository;
+import com.example.energier.server.repository.KpiCategoryTargetRepository;
 import com.example.energier.server.repository.ProductGroupRepository;
 import com.example.energier.server.repository.ProductRepository;
 import com.example.energier.server.repository.ProductionRecordRepository;
@@ -46,6 +50,12 @@ class KpiServiceTests {
     private ProductRepository productRepository;
     @Autowired
     private ProductionRecordRepository productionRecordRepository;
+    @Autowired
+    private KpiCategoryRepository kpiCategoryRepository;
+    @Autowired
+    private KpiCategoryMeterRepository kpiCategoryMeterRepository;
+    @Autowired
+    private KpiCategoryTargetRepository kpiCategoryTargetRepository;
 
     @Test
     void emptyCompanyReturnsNoDataRows() {
@@ -58,12 +68,12 @@ class KpiServiceTests {
         assertNotNull(response.getGas());
         assertNotNull(response.getElectricity());
         assertEquals("NO_DATA", response.getElectricity().getYtd().getStatus());
-        assertEquals(7, response.getElectricityCategories().size());
+        assertEquals(0, response.getElectricityCategories().size());
         assertEquals(0, response.getElectricityMeters().size());
     }
 
     @Test
-    void calculatesElectricMeterKpiFromReadingsAndProduction() {
+    void calculatesClientDefinedElectricCategoryKpi() {
         Instant now = Instant.now();
         Company company = companyRepository.save(Company.builder()
                 .name("KPI test")
@@ -75,7 +85,6 @@ class KpiServiceTests {
                 .company(company)
                 .name("KM")
                 .color("#f97316")
-                .kpiGroup(ProductionKpiGroup.MKP)
                 .createdOn(now)
                 .build());
 
@@ -106,8 +115,32 @@ class KpiServiceTests {
                 .active(true)
                 .main(false)
                 .archived(false)
-                .kpiCategory(KpiCode.ELECTRICITY_MKP)
                 .createdOn(now)
+                .build());
+
+        KpiCategory category = kpiCategoryRepository.save(KpiCategory.builder()
+                .company(company)
+                .code("mkp")
+                .name("MKP")
+                .unit("kWh/kg")
+                .archived(false)
+                .createdOn(now)
+                .updatedOn(now)
+                .build());
+        kpiCategoryMeterRepository.save(KpiCategoryMeter.builder()
+                .category(category)
+                .meter(meter)
+                .createdOn(now)
+                .build());
+        kpiCategoryTargetRepository.save(KpiCategoryTarget.builder()
+                .category(category)
+                .year(2025)
+                .month(1)
+                .targetValue(0.2)
+                .unit("kWh/kg")
+                .createdOn(now)
+                .updatedOn(now)
+                .updatedBy("test")
                 .build());
 
         electricReadingRepository.save(ElectricMeterEnergyReading.builder()
@@ -123,13 +156,20 @@ class KpiServiceTests {
 
         EnergyKpiResponse response = kpiService.getEnergyKpis(company.getId(), 2025, 1);
 
+        KpiValueResponse categoryRow = response.getElectricityCategories().get(0);
+        assertEquals("mkp", categoryRow.getCode());
+        assertEquals(category.getId(), categoryRow.getCategoryId());
+        assertEquals(100.0, categoryRow.getYtd().getEnergy(), 0.0001);
+        assertEquals(1000.0, categoryRow.getYtd().getProductionKg(), 0.0001);
+        assertEquals(0.1, categoryRow.getYtd().getActual(), 0.000001);
+        assertEquals(0.2, categoryRow.getYtd().getTarget(), 0.000001);
+        assertEquals("UNDER_TARGET", categoryRow.getYtd().getStatus());
+
         KpiValueResponse meterRow = response.getElectricityMeters().get(0);
-        assertEquals("ELECTRICITY_MKP", meterRow.getCode());
-        assertEquals(100.0, meterRow.getYtd().getEnergy(), 0.0001);
-        assertEquals(1000.0, meterRow.getYtd().getProductionKg(), 0.0001);
+        assertEquals("mkp", meterRow.getCode());
+        assertEquals(meter.getId(), meterRow.getMeterId());
+        assertEquals(category.getId(), meterRow.getCategoryId());
         assertEquals(0.1, meterRow.getYtd().getActual(), 0.000001);
-        assertEquals(KpiCode.ELECTRICITY_MKP.getDefaultTarget(), meterRow.getYtd().getTarget(), 0.000001);
-        assertEquals("UNDER_TARGET", meterRow.getYtd().getStatus());
 
         assertEquals(0.1, response.getElectricity().getYtd().getActual(), 0.000001);
     }

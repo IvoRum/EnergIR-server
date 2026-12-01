@@ -54,6 +54,10 @@ public class GroupNode {
     @Column(name = "archived")
     private Boolean archived;
 
+    /**
+     * Optional ISO 50001 production bucket for PRODUCTION groups. MKP/UHT
+     * members feed the corresponding KPI denominator.
+     */
     @Column(name = "created_on", nullable = false)
     private Instant createdOn;
 }

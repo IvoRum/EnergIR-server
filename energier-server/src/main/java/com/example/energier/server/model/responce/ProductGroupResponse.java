@@ -14,6 +14,4 @@ public class ProductGroupResponse {
     private String name;
     private String description;
     private String color;
-    /** NONE, MKP or UHT when the group participates in an ISO 50001 denominator. */
-    private String kpiGroup;
 }

@@ -2,10 +2,13 @@ package com.example.energier.server.service;
 
 import com.example.energier.server.model.KpiCode;
 import com.example.energier.server.model.request.KpiTargetRequest;
+import com.example.energier.server.model.responce.KpiTargetHistoryResponse;
 import com.example.energier.server.model.responce.KpiTargetResponse;
 import com.example.energier.server.persistence.Company;
 import com.example.energier.server.persistence.KpiTarget;
+import com.example.energier.server.persistence.KpiTargetHistory;
 import com.example.energier.server.repository.CompanyRepository;
+import com.example.energier.server.repository.KpiTargetHistoryRepository;
 import com.example.energier.server.repository.KpiTargetRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -20,11 +23,15 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * KPI targets are stored per company, category, year and month. If no row
  * exists the ISO 50001 default for the category is used, so a fresh company
  * still gets meaningful KPI values.
+ *
+ * <p>Every real change is also written to {@code kpi_target_history}. History
+ * is append-only: rows are never updated or deleted.</p>
  */
 @Service
 @Transactional
@@ -32,13 +39,9 @@ import java.util.Map;
 public class KpiTargetService {
 
     private final KpiTargetRepository targetRepository;
+    private final KpiTargetHistoryRepository historyRepository;
     private final CompanyRepository companyRepository;
 
-    /**
-     * Effective targets for a year, keyed by code and month. A null value
-     * means the category has no target (the workbook uses zero for Priemno and
-     * Other).
-     */
     @Transactional(readOnly = true)
     public Map<KpiCode, Map<Integer, Double>> effectiveTargets(Integer companyId, int year) {
         Map<String, KpiTarget> saved = new HashMap<>();
@@ -50,7 +53,7 @@ public class KpiTargetService {
         for (KpiCode code : KpiCode.values()) {
             Map<Integer, Double> months = new HashMap<>();
             for (int month = 1; month <= 12; month++) {
-                KpiTarget row = saved.get(key(code, month));
+                KpiTarget row = saved.get(key(code.name(), month));
                 double value = row != null ? row.getTargetValue() : code.getDefaultTarget();
                 months.put(month, value > 0 ? value : null);
             }
@@ -67,20 +70,21 @@ public class KpiTargetService {
             saved.put(key(row.getCode(), row.getMonth()), row);
         }
 
+        List<KpiTargetHistory> history = historyRepository
+                .findAllByCompany_IdAndYearOrderByChangedAtDescIdDesc(companyId, effectiveYear);
+        Map<String, HistorySummary> historyByCell = summarise(history);
+
         List<KpiTargetResponse> result = new ArrayList<>();
         for (KpiCode code : KpiCode.values()) {
             for (int month = 1; month <= 12; month++) {
-                KpiTarget row = saved.get(key(code, month));
-                result.add(KpiTargetResponse.builder()
-                        .id(row == null ? null : row.getId())
-                        .code(code.name())
-                        .name(code.getDisplayName())
-                        .year(effectiveYear)
-                        .month(month)
-                        .target(row == null ? code.getDefaultTarget() : row.getTargetValue())
-                        .unit(row == null ? code.getUnit() : row.getUnit())
-                        .explicit(row != null)
-                        .build());
+                KpiTarget row = saved.get(key(code.name(), month));
+                result.add(toResponse(
+                        row,
+                        code,
+                        effectiveYear,
+                        month,
+                        row == null,
+                        historyByCell.get(key(code.name(), month))));
             }
         }
         result.sort(Comparator.comparing(KpiTargetResponse::getCode)
@@ -88,7 +92,26 @@ public class KpiTargetService {
         return result;
     }
 
-    public List<KpiTargetResponse> upsertAll(Integer companyId, List<KpiTargetRequest> requests) {
+    @Transactional(readOnly = true)
+    public List<KpiTargetHistoryResponse> getHistory(
+            Integer companyId, Integer year, Integer month, String codeValue) {
+        if (year != null) {
+            requireYear(year);
+        }
+        if (month != null) {
+            requireMonth(month);
+        }
+        KpiCode code = null;
+        if (codeValue != null && !codeValue.isBlank()) {
+            code = parseCode(codeValue);
+        }
+        return historyRepository.findHistory(companyId, year, month, code == null ? null : code.name()).stream()
+                .map(this::toHistoryResponse)
+                .toList();
+    }
+
+    public List<KpiTargetResponse> upsertAll(
+            Integer companyId, List<KpiTargetRequest> requests, String changedBy) {
         if (requests == null || requests.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At least one target is required");
         }
@@ -97,7 +120,7 @@ public class KpiTargetService {
 
         List<KpiTargetResponse> result = new ArrayList<>(requests.size());
         for (KpiTargetRequest request : requests) {
-            result.add(upsert(company, request));
+            result.add(upsert(company, request, changedBy));
         }
         return result;
     }
@@ -114,68 +137,191 @@ public class KpiTargetService {
         }
 
         List<KpiTarget> toCreate = new ArrayList<>();
+        List<KpiTargetHistory> history = new ArrayList<>();
         Instant now = Instant.now();
         for (KpiCode code : KpiCode.values()) {
             for (int month = 1; month <= 12; month++) {
-                if (!existing.containsKey(key(code, month))) {
-                    toCreate.add(KpiTarget.builder()
+                if (!existing.containsKey(key(code.name(), month))) {
+                    KpiTarget row = KpiTarget.builder()
                             .company(company)
-                            .code(code)
+                            .code(code.name())
                             .year(effectiveYear)
                             .month(month)
                             .targetValue(code.getDefaultTarget())
                             .unit(code.getUnit())
                             .createdOn(now)
                             .updatedOn(now)
+                            .updatedBy("system")
+                            .build();
+                    toCreate.add(row);
+                    history.add(KpiTargetHistory.builder()
+                            .company(company)
+                            .code(code.name())
+                            .year(effectiveYear)
+                            .month(month)
+                            .oldValue(null)
+                            .newValue(code.getDefaultTarget() > 0 ? code.getDefaultTarget() : null)
+                            .oldUnit(null)
+                            .newUnit(code.getUnit())
+                            .changeType("SEED")
+                            .changedBy("system")
+                            .changedAt(now)
+                            .reason("ISO 50001 default target")
                             .build());
                 }
             }
         }
         if (!toCreate.isEmpty()) {
             targetRepository.saveAll(toCreate);
+            historyRepository.saveAll(history);
         }
         return getTargets(companyId, effectiveYear);
     }
 
-    private KpiTargetResponse upsert(Company company, KpiTargetRequest request) {
+    private KpiTargetResponse upsert(Company company, KpiTargetRequest request, String changedBy) {
         KpiCode code = parseCode(request.getCode());
         int year = requireYear(request.getYear());
         int month = requireMonth(request.getMonth());
         double target = requireTarget(request.getTarget());
+        String unit = request.getUnit() == null || request.getUnit().isBlank()
+                ? code.getUnit()
+                : request.getUnit().trim();
 
         KpiTarget row = targetRepository
-                .findByCompany_IdAndCodeAndYearAndMonth(company.getId(), code, year, month)
-                .orElseGet(() -> KpiTarget.builder()
-                        .company(company)
-                        .code(code)
-                        .year(year)
-                        .month(month)
-                        .createdOn(Instant.now())
-                        .build());
-        row.setTargetValue(target);
-        row.setUnit(request.getUnit() == null || request.getUnit().isBlank()
-                ? code.getUnit()
-                : request.getUnit().trim());
-        row.setUpdatedOn(Instant.now());
+                .findByCompany_IdAndCodeAndYearAndMonth(company.getId(), code.name(), year, month)
+                .orElse(null);
+        boolean exists = row != null;
+        Double oldValue = exists ? row.getTargetValue() : null;
+        String oldUnit = exists ? row.getUnit() : null;
+        boolean unitChanged = !Objects.equals(oldUnit, unit);
+        boolean valueChanged = !exists || Double.compare(oldValue == null ? 0 : oldValue, target) != 0;
 
-        return toResponse(targetRepository.save(row), true);
+        if (exists && !valueChanged && !unitChanged) {
+            // No-op: keep the existing row and do not touch history.
+            return toResponse(row, code, year, month, false, null);
+        }
+
+        String changeType;
+        if (target <= 0) {
+            changeType = "CLEAR";
+        } else if (!exists) {
+            changeType = "CREATE";
+        } else {
+            changeType = "UPDATE";
+        }
+
+        Instant now = Instant.now();
+        if (!exists) {
+            row = KpiTarget.builder()
+                    .company(company)
+                    .code(code.name())
+                    .year(year)
+                    .month(month)
+                    .createdOn(now)
+                    .build();
+        }
+        row.setTargetValue(target);
+        row.setUnit(unit);
+        row.setUpdatedOn(now);
+        row.setUpdatedBy(changedBy);
+        KpiTarget saved = targetRepository.save(row);
+
+        historyRepository.save(KpiTargetHistory.builder()
+                .company(company)
+                .code(code.name())
+                .year(year)
+                .month(month)
+                .oldValue(oldValue)
+                .newValue(target > 0 ? target : null)
+                .oldUnit(oldUnit)
+                .newUnit(unit)
+                .changeType(changeType)
+                .changedBy(changedBy)
+                .changedAt(now)
+                .reason(request.getReason())
+                .build());
+
+        return toResponse(saved, code, year, month, false, new HistorySummary(1, now, changedBy));
     }
 
-    private KpiTargetResponse toResponse(KpiTarget row, boolean explicit) {
-        return KpiTargetResponse.builder()
+    private KpiTargetResponse toResponse(
+            KpiTarget row,
+            KpiCode code,
+            int year,
+            int month,
+            boolean fallback,
+            HistorySummary history) {
+        KpiTargetResponse.KpiTargetResponseBuilder builder = KpiTargetResponse.builder()
+                .id(row == null ? null : row.getId())
+                .code(code.name())
+                .name(code.getDisplayName())
+                .year(year)
+                .month(month)
+                .target(row == null ? code.getDefaultTarget() : row.getTargetValue())
+                .unit(row == null ? code.getUnit() : row.getUnit())
+                .explicit(!fallback)
+                .updatedBy(row == null ? null : row.getUpdatedBy())
+                .updatedAt(row == null ? null : row.getUpdatedOn());
+        if (history != null) {
+            builder.lastChangedAt(history.lastChangedAt)
+                    .lastChangedBy(history.lastChangedBy)
+                    .changeCount(history.changeCount);
+        } else if (row != null) {
+            builder.lastChangedAt(row.getUpdatedOn())
+                    .lastChangedBy(row.getUpdatedBy())
+                    .changeCount(0);
+        }
+        return builder.build();
+    }
+
+    private KpiTargetHistoryResponse toHistoryResponse(KpiTargetHistory row) {
+        return KpiTargetHistoryResponse.builder()
                 .id(row.getId())
-                .code(row.getCode().name())
-                .name(row.getCode().getDisplayName())
+                .code(row.getCode())
+                .name(displayName(row.getCode()))
                 .year(row.getYear())
                 .month(row.getMonth())
-                .target(row.getTargetValue())
-                .unit(row.getUnit())
-                .explicit(explicit)
+                .oldValue(row.getOldValue())
+                .newValue(row.getNewValue())
+                .oldUnit(row.getOldUnit())
+                .newUnit(row.getNewUnit())
+                .changeType(row.getChangeType())
+                .changedBy(row.getChangedBy())
+                .changedAt(row.getChangedAt())
+                .reason(row.getReason())
                 .build();
     }
 
-    private String key(KpiCode code, int month) {
-        return code.name() + ":" + month;
+    /** Newest-first list → per-cell latest change + count. */
+    private Map<String, HistorySummary> summarise(List<KpiTargetHistory> history) {
+        Map<String, HistorySummary> result = new HashMap<>();
+        Map<String, Long> counts = new HashMap<>();
+        for (KpiTargetHistory row : history) {
+            String key = key(row.getCode(), row.getMonth());
+            counts.merge(key, 1L, Long::sum);
+            result.putIfAbsent(key, new HistorySummary(
+                    counts.get(key),
+                    row.getChangedAt(),
+                    row.getChangedBy()));
+        }
+        // count is final: recompute with the full count
+        for (Map.Entry<String, HistorySummary> entry : result.entrySet()) {
+            HistorySummary summary = entry.getValue();
+            summary.changeCount = counts.getOrDefault(entry.getKey(), summary.changeCount);
+        }
+        return result;
+    }
+
+    private String key(String code, int month) {
+        return code + ":" + month;
+    }
+
+    private String displayName(String code) {
+        try {
+            return KpiCode.from(code).getDisplayName();
+        } catch (RuntimeException e) {
+            return code;
+        }
     }
 
     private KpiCode parseCode(String value) {
@@ -213,5 +359,17 @@ public class KpiTargetService {
                     HttpStatus.BAD_REQUEST, "Target must be a finite number greater than or equal to zero");
         }
         return target;
+    }
+
+    private static final class HistorySummary {
+        private long changeCount;
+        private final Instant lastChangedAt;
+        private final String lastChangedBy;
+
+        private HistorySummary(long changeCount, Instant lastChangedAt, String lastChangedBy) {
+            this.changeCount = changeCount;
+            this.lastChangedAt = lastChangedAt;
+            this.lastChangedBy = lastChangedBy;
+        }
     }
 }

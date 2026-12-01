@@ -16,6 +16,4 @@ public class UpdateElectricMeterRequest {
     private String model;
     private Boolean active;
     private Boolean main;
-    /** Send an ELECTRICITY_* code to set it, or NONE to clear it. */
-    private String kpiCategory;
 }
