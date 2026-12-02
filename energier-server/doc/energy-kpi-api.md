@@ -234,7 +234,9 @@ client's `kpi_category` rows.
 - `NO_DATA` — no energy readings in the period.
 - `NO_PRODUCTION` — production denominator is zero.
 - `INCOMPLETE_PRODUCTION` — some production uses a unit other than kilograms
-  or tons; kg-only production and `productionByUnit` are still returned.
+  or tons. The kg-equivalent production is still used to calculate `actual` and
+  `deviation`; the remaining quantities are returned in `productionByUnit` and
+  the status flags the data-quality warning.
 - `NO_TARGET` — no target set for the category.
 - `UNDER_TARGET` / `OVER_TARGET` / `ON_TARGET` compare actual to target.
 - Future months have `NO_DATA`; they are not treated as zero consumption.

@@ -19,6 +19,9 @@ import java.util.List;
  * <p>The {@link #monthly} section keeps the calendar-month calculation:
  * daily totals under the same main-meter rule, summed and multiplied by the
  * electricity unit price.</p>
+ *
+ * <p>The {@link #period} section returns the same daily breakdown for an
+ * explicit {@code [from, to)} range instead of a calendar month.</p>
  */
 @Data
 @Builder
@@ -55,6 +58,32 @@ public class ElectricMeterTotalEnergyResponse {
 
     /** Calendar-month totals and cost, or null when not computed. */
     private Monthly monthly;
+
+    /** Totals for an explicit {@code [from, to)} range, or null when none was requested. */
+    private Period period;
+
+    @Data
+    @Builder
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class Period {
+        /** Inclusive start of the range. */
+        private Instant from;
+        /** Exclusive end of the range. */
+        private Instant to;
+        /** How many meters contributed readings in the range. */
+        private int meterCount;
+        /** Timestamp of the most recent contributing reading in the range, or null. */
+        private Instant lastReadingOn;
+        /** One entry per calendar day covered by the range (days without readings are zero). */
+        private List<DailyEnergy> daily;
+        /** Sum of the daily usage snapshots, in watts. */
+        private ElectricMeterEnergyUsageResponse usage;
+        /** Range active import (tariff 1 + tariff 2) in watts. */
+        private double totalActiveImport;
+        /** Range active import converted to kWh. */
+        private double totalKwh;
+    }
 
     @Data
     @Builder

@@ -14,9 +14,15 @@ body:json {
   {
     "email": "{{email}}",
     "password": "{{password}}",
-    "firstName": "Demo",
-    "lastName": "User"
+    "firstName": "Markeli",
+    "lastName": "Edge"
   }
+}
+
+vars:pre-request {
+  baseUrl: 192.168.0.108:8081
+  email: plamen.iliev@markeli.bg
+  password: !Ar4ebar4e
 }
 
 script:post-response {
