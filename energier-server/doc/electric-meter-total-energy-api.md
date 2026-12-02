@@ -1,11 +1,13 @@
 # Electric meter total energy API
 
-`GET /api/v1/meters/total-energy` returns two things:
+`GET /api/v1/meters/total-energy` returns up to three things:
 
 1. **Latest usage snapshot** (the root fields) — the Total Energy card.
 2. **Calendar-month totals and cost** (the `monthly` object).
+3. **Explicit range totals** (the `period` object) — only when `from` and `to`
+   are supplied. This is what the System Overview period selector uses.
 
-Both use the same main-meter rule:
+Both the monthly and period sections use the same main-meter rule:
 
 1. If the company has a **main electric meter** (and it is not archived), only
    that meter is used.
@@ -97,3 +99,36 @@ multiplied by that month's electricity unit price.
 - If no electricity price is configured, `unitPrice` and `cost` are `null`.
 - If a main meter exists but has no readings, totals are zero (no fallback to
   summing the other meters).
+
+## Explicit range totals (`period`)
+
+Query params `from` and `to` (ISO-8601 instants) select an explicit
+`[from, to)` range. Both are required together. The range may not exceed
+3660 days (ten years).
+
+```json
+"period": {
+  "from": "2026-11-01T00:00:00Z",
+  "to": "2026-12-01T00:00:00Z",
+  "meterCount": 1,
+  "lastReadingOn": "2026-11-29T10:00:00Z",
+  "daily": [
+    {
+      "date": "2026-11-01",
+      "usage": { "...": "10 usage fields" },
+      "totalActiveImport": 12345.6,
+      "totalKwh": 12.346
+    }
+  ],
+  "usage": { "...": "range totals, 10 fields" },
+  "totalActiveImport": 345678.9,
+  "totalKwh": 345.679
+}
+```
+
+- Every calendar day covered by the range is present; days without readings
+  are zero.
+- Usage is assigned to the day of the reading that closes the interval.
+- Coefficients are applied exactly like the monthly section.
+- The `monthly` object is omitted when a range is requested; `period` is
+  omitted when no range is requested.

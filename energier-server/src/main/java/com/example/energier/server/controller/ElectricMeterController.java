@@ -13,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -40,15 +41,20 @@ public class ElectricMeterController {
      * Total energy card: the latest usage of the main meter when one exists
      * (with its coefficient), otherwise the sum of every active meter's latest
      * usage. The response also carries the requested month's totals and cost.
+     * When {@code from} and {@code to} are given, an additional {@code period}
+     * block returns the same totals for that {@code [from, to)} range, which is
+     * what the System Overview period selector uses.
      */
     @GetMapping("/total-energy")
     public ResponseEntity<ElectricMeterTotalEnergyResponse> getTotalEnergy(
             Authentication authentication,
             @RequestParam(name = "year", required = false) Integer year,
-            @RequestParam(name = "month", required = false) Integer month
+            @RequestParam(name = "month", required = false) Integer month,
+            @RequestParam(name = "from", required = false) Instant from,
+            @RequestParam(name = "to", required = false) Instant to
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
-        return ResponseEntity.ok(electricMeterService.getTotalEnergy(companyId, year, month));
+        return ResponseEntity.ok(electricMeterService.getTotalEnergy(companyId, year, month, from, to));
     }
 
     @GetMapping("/{id}")

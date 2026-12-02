@@ -579,18 +579,26 @@ public class KpiService {
             status = "NO_DATA";
         } else if (productionKg <= 0) {
             status = "NO_PRODUCTION";
-        } else if (!productionComplete) {
-            status = "INCOMPLETE_PRODUCTION";
         } else {
+            // kg-equivalent production exists, so the intensity can be
+            // calculated even when some production is logged in other units.
+            // The INCOMPLETE_PRODUCTION status keeps the data-quality warning
+            // visible without hiding the actual value.
             actual = round(energy.value / productionKg, 6);
-            if (target == null) {
-                status = "NO_TARGET";
-            } else {
+            if (target != null) {
                 deviation = round((actual - target) / target, 6);
                 deviationPercent = round(deviation * 100.0, 2);
-                if (deviation < 0) status = "UNDER_TARGET";
-                else if (deviation > 0) status = "OVER_TARGET";
-                else status = "ON_TARGET";
+            }
+            if (!productionComplete) {
+                status = "INCOMPLETE_PRODUCTION";
+            } else if (target == null) {
+                status = "NO_TARGET";
+            } else if (deviation < 0) {
+                status = "UNDER_TARGET";
+            } else if (deviation > 0) {
+                status = "OVER_TARGET";
+            } else {
+                status = "ON_TARGET";
             }
         }
 
