@@ -29,6 +29,11 @@ public class Company {
     @Column(nullable = false, unique = true)
     private String code;
 
+    /** Meter used by the main compressor KPI; null means the company's main meter. */
+    @ManyToOne(optional = true)
+    @JoinColumn(name = "compressor_kpi_electric_meter_id")
+    private ElectricMeter compressorKpiElectricMeter;
+
     @Column(name = "created_on", nullable = false)
     private Instant createdOn;
 }

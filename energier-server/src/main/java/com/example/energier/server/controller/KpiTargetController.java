@@ -14,8 +14,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Per-company, per-month targets for the three fixed metrics
- * (WATER, GAS, ELECTRICITY) and their append-only history.
+ * Per-company, per-month targets for the fixed metrics
+ * (WATER, GAS, ELECTRICITY, COMPRESSED_AIR) and their append-only history.
  *
  * <p>Client-defined KPI category targets live under
  * {@code /api/v1/kpis/categories/{id}/targets}.</p>

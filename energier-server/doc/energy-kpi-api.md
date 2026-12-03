@@ -25,6 +25,20 @@ These three are the same for every company:
 Total electricity uses the main electric meter when one is flagged. If there is
 no main meter, it is the sum of every active electric meter.
 
+### Compressed air (separate Compressors workspace)
+
+The electricity KPI no longer contains `compressorKpi` or a kWh/m³ comparison.
+Compressed-air output is a separate KPI in the Compressors workspace:
+
+```text
+air KPI       = sum of compressor readings in the period, in m3
+monthly target = target m3 for that month
+deviation      = air m3 - target m3
+```
+
+Main and category KPI endpoints, settings, targets and the response status
+values are documented in [compressor-kpi-api.md](compressor-kpi-api.md).
+
 ### Client-defined electric categories
 
 Electric breakdowns are **not hardcoded**. The client creates categories and

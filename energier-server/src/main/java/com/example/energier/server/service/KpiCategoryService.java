@@ -5,11 +5,13 @@ import com.example.energier.server.model.request.UpdateKpiCategoryRequest;
 import com.example.energier.server.model.responce.KpiCategoryResponse;
 import com.example.energier.server.persistence.ElectricMeter;
 import com.example.energier.server.persistence.KpiCategory;
+import com.example.energier.server.persistence.KpiCategoryCompressor;
 import com.example.energier.server.persistence.KpiCategoryMeter;
 import com.example.energier.server.persistence.KpiCategoryProductionGroup;
 import com.example.energier.server.persistence.ProductGroup;
 import com.example.energier.server.repository.CompanyRepository;
 import com.example.energier.server.repository.ElectricMeterRepository;
+import com.example.energier.server.repository.KpiCategoryCompressorRepository;
 import com.example.energier.server.repository.KpiCategoryMeterRepository;
 import com.example.energier.server.repository.KpiCategoryProductionGroupRepository;
 import com.example.energier.server.repository.KpiCategoryRepository;
@@ -43,6 +45,7 @@ public class KpiCategoryService {
     private final KpiCategoryRepository categoryRepository;
     private final KpiCategoryMeterRepository categoryMeterRepository;
     private final KpiCategoryProductionGroupRepository categoryProductionGroupRepository;
+    private final KpiCategoryCompressorRepository categoryCompressorRepository;
     private final ElectricMeterRepository electricMeterRepository;
     private final ProductGroupRepository productGroupRepository;
     private final CompanyRepository companyRepository;
@@ -50,6 +53,7 @@ public class KpiCategoryService {
     @Transactional(readOnly = true)
     public List<KpiCategoryResponse> getAll(Integer companyId) {
         return categoryRepository.findAllByCompany_IdOrderByIdAsc(companyId).stream()
+                .filter(this::isElectricity)
                 .map(category -> toResponse(companyId, category))
                 .toList();
     }
@@ -73,6 +77,8 @@ public class KpiCategoryService {
                 .name(name)
                 .unit(unit)
                 .archived(false)
+                .kind("ELECTRICITY")
+                .compressorKpiEnabled(false)
                 .createdBy(username)
                 .createdOn(Instant.now())
                 .updatedOn(Instant.now())
@@ -188,20 +194,38 @@ public class KpiCategoryService {
                 categoryMeterRepository.findAllByCategory_IdOrderByIdAsc(category.getId());
         List<KpiCategoryProductionGroup> groupRows =
                 categoryProductionGroupRepository.findAllByCategory_IdOrderByIdAsc(category.getId());
+        List<KpiCategoryCompressor> compressorRows =
+                categoryCompressorRepository.findAllByCategory_IdOrderByIdAsc(category.getId());
 
         return KpiCategoryResponse.builder()
                 .id(category.getId())
                 .code(category.getCode())
                 .name(category.getName())
                 .unit(category.getUnit())
+                .kind(kind(category))
                 .archived(Boolean.TRUE.equals(category.getArchived()))
+                .compressorKpiEnabled(Boolean.TRUE.equals(category.getCompressorKpiEnabled()))
                 .meterIds(meterRows.stream().map(row -> row.getMeter().getId()).toList())
                 .meterNames(meterRows.stream().map(row -> row.getMeter().getName()).toList())
                 .productionGroupIds(groupRows.stream().map(row -> row.getProductGroup().getId()).toList())
                 .productionGroupNames(groupRows.stream().map(row -> row.getProductGroup().getName()).toList())
+                .compressorIds(compressorRows.stream().map(row -> row.getCompressor().getId()).toList())
+                .compressorNames(compressorRows.stream().map(row -> row.getCompressor().getName()).toList())
+                .compressorKpiElectricMeterId(category.getCompressorKpiElectricMeter() == null
+                        ? null : category.getCompressorKpiElectricMeter().getId())
+                .compressorKpiElectricMeterName(category.getCompressorKpiElectricMeter() == null
+                        ? null : category.getCompressorKpiElectricMeter().getName())
                 .createdOn(category.getCreatedOn())
                 .updatedOn(category.getUpdatedOn())
                 .build();
+    }
+
+    private boolean isElectricity(KpiCategory category) {
+        return category.getKind() == null || "ELECTRICITY".equalsIgnoreCase(category.getKind());
+    }
+
+    private String kind(KpiCategory category) {
+        return category.getKind() == null ? "ELECTRICITY" : category.getKind();
     }
 
     private KpiCategory findCategory(Integer companyId, Long id) {
