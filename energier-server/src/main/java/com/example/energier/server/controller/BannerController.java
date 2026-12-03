@@ -60,11 +60,12 @@ public class BannerController {
             @RequestParam("file") MultipartFile file,
             @RequestParam(name = "productId", required = false) Integer productId,
             @RequestParam(name = "positionX", required = false) Double positionX,
-            @RequestParam(name = "positionY", required = false) Double positionY
+            @RequestParam(name = "positionY", required = false) Double positionY,
+            @RequestParam(name = "orientation", required = false) String orientation
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(bannerService.upload(companyId, productId, positionX, positionY, file));
+                .body(bannerService.upload(companyId, productId, positionX, positionY, orientation, file));
     }
 
     /** Moves the banner's focal point without replacing the image. */

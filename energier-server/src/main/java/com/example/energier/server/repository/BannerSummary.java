@@ -19,6 +19,8 @@ public interface BannerSummary {
 
     Double getPositionY();
 
+    String getOrientation();
+
     Instant getCreatedOn();
 
     Instant getUpdatedOn();
