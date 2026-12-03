@@ -17,8 +17,8 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * All meter operations are scoped to the authenticated user's company. The
- * company id is resolved server-side from the JWT, never from the client.
+ * All meter operations are scoped to a verified membership of the authenticated
+ * user. X-Company-Code selects the company; its ID and access are resolved server-side.
  */
 @RestController
 @RequestMapping("/api/v1/meters")

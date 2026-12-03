@@ -24,6 +24,7 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testRuntimeOnly 'com.h2database:h2'
     //security
     implementation group: 'io.jsonwebtoken', name: 'jjwt', version: '0.9.1'
     // jjwt 0.9.1 uses javax.xml.bind.DatatypeConverter (JAXB), removed from the JDK in Java 11+

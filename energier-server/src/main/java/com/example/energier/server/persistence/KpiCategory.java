@@ -49,6 +49,19 @@ public class KpiCategory {
     @Column(nullable = false)
     private Boolean archived;
 
+    /** ELECTRICITY or COMPRESSED_AIR. Null on legacy rows means ELECTRICITY. */
+    @Column(name = "kind", length = 32)
+    private String kind;
+
+    /** Shows this category's air KPI in the Compressors workspace. */
+    @Column(name = "compressor_kpi_enabled")
+    private Boolean compressorKpiEnabled;
+
+    /** Meter for this category's kWh/m3 intensity; null means the company main meter. */
+    @ManyToOne(optional = true)
+    @JoinColumn(name = "compressor_kpi_electric_meter_id")
+    private ElectricMeter compressorKpiElectricMeter;
+
     @Column(name = "created_by", length = 200)
     private String createdBy;
 

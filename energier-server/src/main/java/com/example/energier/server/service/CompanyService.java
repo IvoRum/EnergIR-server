@@ -14,6 +14,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.security.SecureRandom;
 import java.time.Instant;
@@ -22,8 +24,8 @@ import java.util.List;
 /**
  * Company membership.
  *
- * A user is attached to exactly one company. The company is resolved from the
- * authenticated user on every request; meter data is scoped to it.
+ * A user may belong to multiple companies. A request selects one membership
+ * using X-Company-Code; the header is never trusted without checking access.
  */
 @Service
 @Transactional
@@ -39,7 +41,7 @@ public class CompanyService {
     private final BannerRepository bannerRepository;
     private final SecureRandom random = new SecureRandom();
 
-    /** Companies the authenticated user is a member of (0 or 1). */
+    /** Companies the authenticated user is a member of (0, 1 or many). */
     public List<CompanyResponse> getCompaniesForUser(String email) {
         User user = findUser(email);
         return userCompanyRepository.findByUser_IdOrderByIdAsc(user.getId()).stream()
@@ -48,14 +50,39 @@ public class CompanyService {
                 .toList();
     }
 
-    /** The company id the user is attached to; 403 if they have no company yet. */
+    /**
+     * Resolve the company for every data request. Legacy/edge clients without a
+     * header may use their only membership, but never silently the first of many.
+     */
     public Integer requireCompanyId(String email) {
+        String companyCode = null;
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
+            companyCode = attributes.getRequest().getHeader("X-Company-Code");
+        }
+        return requireCompanyId(email, companyCode);
+    }
+
+    public Integer requireCompanyId(String email, String companyCode) {
         User user = findUser(email);
-        return userCompanyRepository.findFirstByUser_IdOrderByIdAsc(user.getId())
-                .map(userCompany -> userCompany.getCompany().getId())
+        List<Company> memberships = userCompanyRepository.findByUser_IdOrderByIdAsc(user.getId()).stream()
+                .map(UserCompany::getCompany).toList();
+        if (memberships.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "This user is not attached to a company yet");
+        }
+        if (companyCode == null || companyCode.isBlank()) {
+            if (memberships.size() == 1) return memberships.get(0).getId();
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Select a company using X-Company-Code");
+        }
+        String selectedCode = companyCode.trim();
+        return memberships.stream()
+                .filter(company -> company.getCode().equals(selectedCode))
+                .map(Company::getId)
+                .findFirst()
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.FORBIDDEN,
-                        "This user is not attached to a company yet"
+                        "You do not have access to the selected company"
                 ));
     }
 

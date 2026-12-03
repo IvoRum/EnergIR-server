@@ -234,7 +234,10 @@ public class KpiService {
                 new ArrayList<>());
 
         List<KpiCategory> categories = kpiCategoryRepository
-                .findAllByCompany_IdAndArchivedFalseOrderByIdAsc(companyId);
+                .findAllByCompany_IdAndArchivedFalseOrderByIdAsc(companyId).stream()
+                .filter(category -> category.getKind() == null
+                        || "ELECTRICITY".equalsIgnoreCase(category.getKind()))
+                .toList();
         Map<Long, List<ElectricMeter>> metersByCategory = new HashMap<>();
         Map<Integer, ElectricMeter> activeMetersById = new HashMap<>();
         for (ElectricMeter meter : activeMeters) activeMetersById.put(meter.getId(), meter);
@@ -403,7 +406,10 @@ public class KpiService {
         }
 
         List<KpiCategory> categories = kpiCategoryRepository
-                .findAllByCompany_IdAndArchivedFalseOrderByIdAsc(companyId);
+                .findAllByCompany_IdAndArchivedFalseOrderByIdAsc(companyId).stream()
+                .filter(category -> category.getKind() == null
+                        || "ELECTRICITY".equalsIgnoreCase(category.getKind()))
+                .toList();
         Map<Long, List<ElectricMeter>> metersByCategory = new HashMap<>();
         for (KpiCategoryMeter row : kpiCategoryMeterRepository
                 .findAllByCategory_Company_Id(companyId)) {

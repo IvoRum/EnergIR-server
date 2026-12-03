@@ -26,9 +26,8 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * KPI targets are stored per company, category, year and month. If no row
- * exists the ISO 50001 default for the category is used, so a fresh company
- * still gets meaningful KPI values.
+ * KPI targets are stored per company, code, year and month. If no row exists
+ * the code's default is used; compressed air has no default and starts as "no target".
  *
  * <p>Every real change is also written to {@code kpi_target_history}. History
  * is append-only: rows are never updated or deleted.</p>

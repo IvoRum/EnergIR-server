@@ -13,6 +13,7 @@ import com.example.energier.server.repository.CompanyRepository;
 import com.example.energier.server.repository.CompressorReadingRepository;
 import com.example.energier.server.repository.CompressorRepository;
 import com.example.energier.server.repository.ElectricMeterRepository;
+import com.example.energier.server.repository.KpiCategoryCompressorRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -37,6 +38,7 @@ public class CompressorService {
     private final CompressorReadingRepository readingRepository;
     private final CompanyRepository companyRepository;
     private final ElectricMeterRepository electricMeterRepository;
+    private final KpiCategoryCompressorRepository kpiCategoryCompressorRepository;
 
     public List<CompressorResponse> getAll(Integer companyId) {
         return getAll(companyId, false);
@@ -91,6 +93,7 @@ public class CompressorService {
     /** Hard delete: removes the compressor and all of its readings. */
     public void delete(Integer companyId, Integer id) {
         Compressor compressor = findCompressor(companyId, id);
+        kpiCategoryCompressorRepository.deleteAllByCompressor_Id(compressor.getId());
         readingRepository.deleteAllByCompressor_Id(compressor.getId());
         compressorRepository.delete(compressor);
     }
