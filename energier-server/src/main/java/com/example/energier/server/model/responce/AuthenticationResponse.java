@@ -15,7 +15,7 @@ public class AuthenticationResponse {
     private String accessToken;
     private String role;
 
-    /** The single company this user is attached to (null until one is created). */
+    /** Filled only for exactly one membership; null for zero or multiple companies. */
     private Integer companyId;
     private String companyCode;
     private String companyName;

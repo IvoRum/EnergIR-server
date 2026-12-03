@@ -16,6 +16,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import java.util.List;
 
 @Service
 @Transactional
@@ -41,11 +42,10 @@ public class AuthenticationService {
                 )
         );
 
-        // Login resolves the company the user is attached to, so the client can
-        // immediately request that company's data.
-        Company company = userCompanyRepository.findFirstByUser_IdOrderByIdAsc(user.getId())
-                .map(UserCompany::getCompany)
-                .orElse(null);
+        // Never preselect the first of multiple memberships. The authenticated
+        // client lists /companies and asks the user which company to view.
+        List<UserCompany> memberships = userCompanyRepository.findByUser_IdOrderByIdAsc(user.getId());
+        Company company = memberships.size() == 1 ? memberships.get(0).getCompany() : null;
 
         if (user.getAuthorities().contains(new SimpleGrantedAuthority(Role.BANNED.name()))) {
             return AuthenticationResponse.builder()

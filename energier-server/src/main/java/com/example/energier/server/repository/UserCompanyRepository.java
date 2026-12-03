@@ -13,7 +13,7 @@ public interface UserCompanyRepository extends JpaRepository<UserCompany, Intege
 
     Optional<UserCompany> findFirstByUser_IdOrderByIdAsc(Integer userId);
 
-    /** A user belongs to exactly one company. */
+    /** Whether the user already has any company memberships. */
     boolean existsByUser_Id(Integer userId);
 
     boolean existsByUser_IdAndCompany_Id(Integer userId, Integer companyId);
