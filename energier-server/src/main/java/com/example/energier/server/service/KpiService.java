@@ -181,18 +181,23 @@ public class KpiService {
         }
 
         Map<Integer, ProductionTotals> totalProduction = newMonthProductionMap();
-        Map<Integer, Map<Integer, ProductionTotals>> productionByGroup = new HashMap<>();
+        Map<Integer, Map<Integer, ProductionTotals>> productionByProduct = new HashMap<>();
+        Map<Integer, Set<Integer>> legacyGroupProductIds = new HashMap<>();
         List<ProductionRecord> records = productionRecordRepository
                 .findForCompanyBetween(companyId, yearFrom, yearTo);
         for (ProductionRecord record : records) {
             int m = record.getRecordedOn().atZone(zone).getMonthValue();
             String unit = normalizeUnit(record.getProduct().getUnit());
             totalProduction.get(m).add(record.getQuantity(), unit);
+            int productId = record.getProduct().getId();
+            productionByProduct
+                    .computeIfAbsent(productId, id -> newMonthProductionMap())
+                    .get(m)
+                    .add(record.getQuantity(), unit);
             if (record.getProduct().getGroup() != null) {
-                productionByGroup
-                        .computeIfAbsent(record.getProduct().getGroup().getId(), id -> newMonthProductionMap())
-                        .get(m)
-                        .add(record.getQuantity(), unit);
+                legacyGroupProductIds
+                        .computeIfAbsent(record.getProduct().getGroup().getId(), id -> new LinkedHashSet<>())
+                        .add(productId);
             }
         }
         if (records.isEmpty()) {
@@ -243,11 +248,47 @@ public class KpiService {
             }
         }
         Map<Long, Set<Integer>> productionGroupsByCategory = new HashMap<>();
+        Map<Long, Set<Integer>> categoryProductionProductIds = new HashMap<>();
+
+        List<GroupNode> productionGroupNodes = groupNodeRepository
+                .findAllByCompany_IdAndModuleOrderByIdAsc(companyId, GroupModule.PRODUCTION);
+        Map<Integer, List<GroupNode>> productionChildrenByParent = new HashMap<>();
+        for (GroupNode group : productionGroupNodes) {
+            if (group.getParent() != null) {
+                productionChildrenByParent
+                        .computeIfAbsent(group.getParent().getId(), id -> new ArrayList<>())
+                        .add(group);
+            }
+        }
+        Map<Integer, Set<Integer>> productionMembersByGroup = new HashMap<>();
+        for (GroupMember member : groupMemberRepository
+                .findAllByGroup_Company_IdAndGroup_Module(companyId, GroupModule.PRODUCTION)) {
+            productionMembersByGroup
+                    .computeIfAbsent(member.getGroup().getId(), id -> new LinkedHashSet<>())
+                    .add(member.getMemberId());
+        }
+
         for (KpiCategoryProductionGroup row : kpiCategoryProductionGroupRepository
                 .findAllByCategory_Company_Id(companyId)) {
+            Long categoryId = row.getCategory().getId();
+            var legacyGroup = row.getProductGroup();
             productionGroupsByCategory
-                    .computeIfAbsent(row.getCategory().getId(), id -> new LinkedHashSet<>())
-                    .add(row.getProductGroup().getId());
+                    .computeIfAbsent(categoryId, id -> new LinkedHashSet<>())
+                    .add(legacyGroup.getId());
+
+            // The production module manages membership in the shared PRODUCTION
+            // group tree. Match the legacy group by name and include all its
+            // members (and sub-group members) so the KPI uses the group sum.
+            Set<Integer> productIds = categoryProductionProductIds
+                    .computeIfAbsent(categoryId, id -> new LinkedHashSet<>());
+            productIds.addAll(legacyGroupProductIds.getOrDefault(legacyGroup.getId(), Set.of()));
+            for (GroupNode node : productionGroupNodes) {
+                if (node.getName() != null
+                        && node.getName().trim().equalsIgnoreCase(legacyGroup.getName().trim())) {
+                    productIds.addAll(productionMemberIds(
+                            node, productionMembersByGroup, productionChildrenByParent));
+                }
+            }
         }
 
         List<KpiValueResponse> categoryRows = new ArrayList<>();
@@ -255,10 +296,14 @@ public class KpiService {
         for (KpiCategory category : categories) {
             List<ElectricMeter> meters = metersByCategory.getOrDefault(category.getId(), List.of());
             Map<Integer, MonthlyValue> categoryEnergy = energyForMeters(meters, energyByMeter);
+            Set<Integer> groupIds = productionGroupsByCategory.get(category.getId());
+            Set<Integer> productIds = groupIds == null
+                    ? null
+                    : categoryProductionProductIds.getOrDefault(category.getId(), Set.of());
             Map<Integer, ProductionTotals> categoryProduction = productionForCategory(
-                    productionGroupsByCategory.get(category.getId()),
+                    productIds,
                     totalProduction,
-                    productionByGroup);
+                    productionByProduct);
             Map<Integer, Double> categoryTargets =
                     categoryTargetService.effectiveTargets(category.getId(), effectiveYear);
 
@@ -338,17 +383,22 @@ public class KpiService {
         }
 
         Map<Integer, ProductionTotals> totalProduction = newMonthProductionMap();
-        Map<Integer, Map<Integer, ProductionTotals>> productionByGroup = new HashMap<>();
+        Map<Integer, Map<Integer, ProductionTotals>> productionByProduct = new HashMap<>();
+        Map<Integer, Set<Integer>> legacyGroupProductIds = new HashMap<>();
         for (ProductionRecord record : productionRecordRepository
                 .findForCompanyBetween(companyId, yearFrom, yearTo)) {
             int m = record.getRecordedOn().atZone(zone).getMonthValue();
             String unit = normalizeUnit(record.getProduct().getUnit());
             totalProduction.get(m).add(record.getQuantity(), unit);
+            int productId = record.getProduct().getId();
+            productionByProduct
+                    .computeIfAbsent(productId, id -> newMonthProductionMap())
+                    .get(m)
+                    .add(record.getQuantity(), unit);
             if (record.getProduct().getGroup() != null) {
-                productionByGroup
-                        .computeIfAbsent(record.getProduct().getGroup().getId(), id -> newMonthProductionMap())
-                        .get(m)
-                        .add(record.getQuantity(), unit);
+                legacyGroupProductIds
+                        .computeIfAbsent(record.getProduct().getGroup().getId(), id -> new LinkedHashSet<>())
+                        .add(productId);
             }
         }
 
@@ -364,11 +414,47 @@ public class KpiService {
             }
         }
         Map<Long, Set<Integer>> productionGroupsByCategory = new HashMap<>();
+        Map<Long, Set<Integer>> categoryProductionProductIds = new HashMap<>();
+
+        List<GroupNode> productionGroupNodes = groupNodeRepository
+                .findAllByCompany_IdAndModuleOrderByIdAsc(companyId, GroupModule.PRODUCTION);
+        Map<Integer, List<GroupNode>> productionChildrenByParent = new HashMap<>();
+        for (GroupNode group : productionGroupNodes) {
+            if (group.getParent() != null) {
+                productionChildrenByParent
+                        .computeIfAbsent(group.getParent().getId(), id -> new ArrayList<>())
+                        .add(group);
+            }
+        }
+        Map<Integer, Set<Integer>> productionMembersByGroup = new HashMap<>();
+        for (GroupMember member : groupMemberRepository
+                .findAllByGroup_Company_IdAndGroup_Module(companyId, GroupModule.PRODUCTION)) {
+            productionMembersByGroup
+                    .computeIfAbsent(member.getGroup().getId(), id -> new LinkedHashSet<>())
+                    .add(member.getMemberId());
+        }
+
         for (KpiCategoryProductionGroup row : kpiCategoryProductionGroupRepository
                 .findAllByCategory_Company_Id(companyId)) {
+            Long categoryId = row.getCategory().getId();
+            var legacyGroup = row.getProductGroup();
             productionGroupsByCategory
-                    .computeIfAbsent(row.getCategory().getId(), id -> new LinkedHashSet<>())
-                    .add(row.getProductGroup().getId());
+                    .computeIfAbsent(categoryId, id -> new LinkedHashSet<>())
+                    .add(legacyGroup.getId());
+
+            // The production module manages membership in the shared PRODUCTION
+            // group tree. Match the legacy group by name and include all its
+            // members (and sub-group members) so the KPI uses the group sum.
+            Set<Integer> productIds = categoryProductionProductIds
+                    .computeIfAbsent(categoryId, id -> new LinkedHashSet<>());
+            productIds.addAll(legacyGroupProductIds.getOrDefault(legacyGroup.getId(), Set.of()));
+            for (GroupNode node : productionGroupNodes) {
+                if (node.getName() != null
+                        && node.getName().trim().equalsIgnoreCase(legacyGroup.getName().trim())) {
+                    productIds.addAll(productionMemberIds(
+                            node, productionMembersByGroup, productionChildrenByParent));
+                }
+            }
         }
 
         Map<Long, Map<Integer, Double>> categoryTargets = new HashMap<>();
@@ -395,7 +481,8 @@ public class KpiService {
                     meterById,
                     energyByMeter,
                     totalProduction,
-                    productionByGroup,
+                    productionByProduct,
+                    categoryProductionProductIds,
                     categories,
                     metersByCategory,
                     productionGroupsByCategory,
@@ -413,7 +500,8 @@ public class KpiService {
             Map<Integer, ElectricMeter> meterById,
             Map<Integer, Map<Integer, MonthlyValue>> energyByMeter,
             Map<Integer, ProductionTotals> totalProduction,
-            Map<Integer, Map<Integer, ProductionTotals>> productionByGroup,
+            Map<Integer, Map<Integer, ProductionTotals>> productionByProduct,
+            Map<Long, Set<Integer>> categoryProductionProductIds,
             List<KpiCategory> categories,
             Map<Long, List<ElectricMeter>> metersByCategory,
             Map<Long, Set<Integer>> productionGroupsByCategory,
@@ -454,10 +542,14 @@ public class KpiService {
             if (assigned.isEmpty()) continue;
 
             Map<Integer, MonthlyValue> categoryEnergy = energyForMeters(assigned, energyByMeter);
+            Set<Integer> groupIds = productionGroupsByCategory.get(category.getId());
+            Set<Integer> productIds = groupIds == null
+                    ? null
+                    : categoryProductionProductIds.getOrDefault(category.getId(), Set.of());
             Map<Integer, ProductionTotals> categoryProduction = productionForCategory(
-                    productionGroupsByCategory.get(category.getId()),
+                    productIds,
                     totalProduction,
-                    productionByGroup);
+                    productionByProduct);
             categoryRows.add(buildValue(
                     year, month,
                     category.getCode(), category.getName(),
@@ -651,19 +743,44 @@ public class KpiService {
         return result;
     }
 
+    /** All product IDs in a production group, including its sub-groups. */
+    private Set<Integer> productionMemberIds(
+            GroupNode group,
+            Map<Integer, Set<Integer>> membersByGroup,
+            Map<Integer, List<GroupNode>> childrenByParent) {
+        Set<Integer> result = new LinkedHashSet<>(
+                membersByGroup.getOrDefault(group.getId(), Set.of()));
+        Set<Integer> visited = new HashSet<>();
+        ArrayList<Integer> queue = new ArrayList<>();
+        for (GroupNode child : childrenByParent.getOrDefault(group.getId(), List.of())) {
+            queue.add(child.getId());
+        }
+        while (!queue.isEmpty()) {
+            Integer childId = queue.remove(queue.size() - 1);
+            if (!visited.add(childId)) continue;
+            result.addAll(membersByGroup.getOrDefault(childId, Set.of()));
+            for (GroupNode child : childrenByParent.getOrDefault(childId, List.of())) {
+                queue.add(child.getId());
+            }
+        }
+        return result;
+    }
+
     private Map<Integer, ProductionTotals> productionForCategory(
-            Set<Integer> groupIds,
+            Set<Integer> productIds,
             Map<Integer, ProductionTotals> total,
-            Map<Integer, Map<Integer, ProductionTotals>> byGroup) {
-        if (groupIds == null || groupIds.isEmpty()) {
+            Map<Integer, Map<Integer, ProductionTotals>> byProduct) {
+        // null means the category has no production groups -> total production.
+        // An empty set means groups are selected but none resolve to products.
+        if (productIds == null) {
             return total;
         }
         Map<Integer, ProductionTotals> result = newMonthProductionMap();
         for (int m = 1; m <= 12; m++) {
-            for (Integer groupId : groupIds) {
-                Map<Integer, ProductionTotals> groupMonths = byGroup.get(groupId);
-                if (groupMonths != null) {
-                    result.get(m).mergeFrom(groupMonths.get(m));
+            for (Integer productId : productIds) {
+                Map<Integer, ProductionTotals> productMonths = byProduct.get(productId);
+                if (productMonths != null) {
+                    result.get(m).mergeFrom(productMonths.get(m));
                 }
             }
         }
