@@ -11,11 +11,12 @@ public class CompressorKpiPeriodResponse {
     private double airM3;
     /** Electricity from the selected meter in the same period. */
     private double energyKwh;
-    /** energyKwh / airM3; null when no meter or no air output. */
+    /** Main KPI: energyKwh / airM3; null without energy data or positive air output. */
     private Double intensityKwhPerM3;
+    /** Monthly intensity target in kWh/m3. */
     private Double target;
     private Double deviation;
     private Double deviationPercent;
-    /** NO_COMPRESSORS, NO_DATA, NO_TARGET, BELOW_TARGET or ON_TARGET. */
+    /** NO_COMPRESSORS, NO_DATA, NO_TARGET, UNDER_TARGET, OVER_TARGET or ON_TARGET. */
     private String status;
 }

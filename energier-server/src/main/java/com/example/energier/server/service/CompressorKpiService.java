@@ -41,8 +41,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Compressed-air KPIs in the Compressors workspace. Air volume is m3; the
- * optional intensity is the selected electric meter's kWh / air m3. It is never
+ * Compressed-air KPIs in the Compressors workspace. The KPI and target are
+ * the selected electric meter's kWh / air m3 for the same period. It is never
  * mixed with the electricity kWh/kg KPI or its target.
  */
 @Service
@@ -51,6 +51,7 @@ import java.util.Set;
 public class CompressorKpiService {
 
     private static final String KIND = "COMPRESSED_AIR";
+    private static final String UNIT = "kWh/m3";
     private static final double KWH_DIVISOR = 1000.0;
 
     private final CompanyRepository companyRepository;
@@ -82,7 +83,7 @@ public class CompressorKpiService {
                 .filter(meter -> Boolean.TRUE.equals(meter.getMain()))
                 .findFirst()
                 .orElse(null);
-        Map<Integer, double[]> energyByMeter = energyForMeters(activeMeters, effectiveYear, zone);
+        Map<Integer, EnergyMonths> energyByMeter = energyForMeters(activeMeters, effectiveYear, zone);
 
         Map<Integer, Compressor> compressors = new LinkedHashMap<>();
         for (Compressor compressor : compressorRepository.findAllByCompany_IdOrderByIdAsc(companyId)) {
@@ -119,7 +120,7 @@ public class CompressorKpiService {
                     category.getCode(), category.getName(), category.getId(),
                     selected, compressors, air, energyByMeter, mainMeter,
                     category.getCompressorKpiElectricMeter(),
-                    categoryTargetService.effectiveTargets(category.getId(), effectiveYear),
+                    categoryTargetService.effectiveTargets(category.getId(), effectiveYear, UNIT),
                     effectiveMonth, new ArrayList<>()));
         }
 
@@ -130,7 +131,7 @@ public class CompressorKpiService {
                 effectiveMonth, new ArrayList<>());
 
         return CompressorKpiResponse.builder()
-                .unit("m3")
+                .unit(UNIT)
                 .main(main)
                 .categories(categories)
                 .warnings(new ArrayList<>())
@@ -171,7 +172,7 @@ public class CompressorKpiService {
                 .company(company)
                 .code(code)
                 .name(name)
-                .unit(defaultIfBlank(request.getUnit(), "m3"))
+                .unit(UNIT)
                 .kind(KIND)
                 .compressorKpiEnabled(true)
                 .archived(false)
@@ -187,7 +188,7 @@ public class CompressorKpiService {
             Integer companyId, Long categoryId, CompressorKpiCategoryRequest request, String username) {
         KpiCategory category = findCategory(companyId, categoryId);
         if (request.getName() != null) category.setName(requireText(request.getName(), "Category name"));
-        if (request.getUnit() != null && !request.getUnit().isBlank()) category.setUnit(request.getUnit().trim());
+        category.setUnit(UNIT);
         if (request.getArchived() != null) category.setArchived(request.getArchived());
         category.setUpdatedOn(Instant.now());
         category.setCreatedBy(category.getCreatedBy() == null ? username : category.getCreatedBy());
@@ -205,13 +206,13 @@ public class CompressorKpiService {
         categoryRepository.save(category);
     }
 
-    private Map<Integer, double[]> energyForMeters(
+    private Map<Integer, EnergyMonths> energyForMeters(
             List<ElectricMeter> meters, int year, ZoneId zone) {
         Instant from = LocalDate.of(year, 1, 1).atStartOfDay(zone).toInstant();
         Instant to = LocalDate.of(year + 1, 1, 1).atStartOfDay(zone).toInstant();
-        Map<Integer, double[]> byMeter = new HashMap<>();
+        Map<Integer, EnergyMonths> byMeter = new HashMap<>();
         for (ElectricMeter meter : meters) {
-            double[] months = new double[13];
+            EnergyMonths months = new EnergyMonths();
             List<ElectricMeterEnergyReading> readings = electricReadingRepository
                     .findByMeter_IdAndCreatedOnGreaterThanEqualAndCreatedOnLessThanOrderByCreatedOnAsc(
                             meter.getId(), from, to);
@@ -222,7 +223,10 @@ public class CompressorKpiService {
                 var response = usageService.toResponse(usage);
                 double kwh = (response.getTotalActiveEnergyImportTariff1()
                         + response.getTotalActiveEnergyImportTariff2()) / KWH_DIVISOR;
-                months[reading.getCreatedOn().atZone(zone).getMonthValue()] += kwh;
+                if (!Double.isFinite(kwh)) continue;
+                int month = reading.getCreatedOn().atZone(zone).getMonthValue();
+                months.energy[month] += kwh;
+                months.hasData[month] = true;
             }
             byMeter.put(meter.getId(), months);
         }
@@ -232,7 +236,7 @@ public class CompressorKpiService {
     private CompressorKpiValueResponse buildValue(
             String code, String name, Long categoryId,
             List<Integer> selectedIds, Map<Integer, Compressor> compressors,
-            Map<Integer, AirMonths> air, Map<Integer, double[]> energyByMeter,
+            Map<Integer, AirMonths> air, Map<Integer, EnergyMonths> energyByMeter,
             ElectricMeter mainMeter, ElectricMeter selectedMeter,
             Map<Integer, Double> targets, int selectedMonth, List<String> extraWarnings) {
         List<String> warnings = new ArrayList<>(extraWarnings);
@@ -263,30 +267,35 @@ public class CompressorKpiService {
         if (resolvedMeter == null) {
             warnings.add("No main electric meter is configured. Select a meter for the kWh/m3 intensity.");
         }
-        double[] monthEnergy = resolvedMeter == null ? null : energyByMeter.get(resolvedMeter.getId());
+        EnergyMonths monthEnergy = resolvedMeter == null ? null : energyByMeter.get(resolvedMeter.getId());
 
         List<CompressorKpiValueResponse.Monthly> monthly = new ArrayList<>();
         for (int month = 1; month <= 12; month++) {
             monthly.add(new CompressorKpiValueResponse.Monthly(month, period(
-                    monthAir[month], monthEnergy == null ? 0 : monthEnergy[month],
-                    hasData[month], targets.get(month), activeIds.size())));
+                    monthAir[month], monthEnergy == null ? 0 : monthEnergy.energy[month],
+                    hasData[month] && monthEnergy != null && monthEnergy.hasData[month],
+                    targets.get(month), activeIds.size())));
         }
         double ytdAir = 0;
         double ytdEnergy = 0;
         boolean ytdHasData = false;
+        boolean ytdHasEnergy = false;
         for (int month = 1; month <= selectedMonth; month++) {
             ytdAir += monthAir[month];
-            ytdEnergy += monthEnergy == null ? 0 : monthEnergy[month];
+            ytdEnergy += monthEnergy == null ? 0 : monthEnergy.energy[month];
             ytdHasData |= hasData[month];
+            ytdHasEnergy |= monthEnergy != null && monthEnergy.hasData[month];
         }
         CompressorKpiPeriodResponse month = period(
                 monthAir[selectedMonth],
-                monthEnergy == null ? 0 : monthEnergy[selectedMonth],
-                hasData[selectedMonth], targets.get(selectedMonth), activeIds.size());
-        CompressorKpiPeriodResponse ytd = period(ytdAir, ytdEnergy, ytdHasData, null, activeIds.size());
+                monthEnergy == null ? 0 : monthEnergy.energy[selectedMonth],
+                hasData[selectedMonth] && monthEnergy != null && monthEnergy.hasData[selectedMonth],
+                targets.get(selectedMonth), activeIds.size());
+        CompressorKpiPeriodResponse ytd = period(
+                ytdAir, ytdEnergy, ytdHasData && ytdHasEnergy, null, activeIds.size());
 
         return CompressorKpiValueResponse.builder()
-                .code(code).name(name).categoryId(categoryId).unit("m3")
+                .code(code).name(name).categoryId(categoryId).unit(UNIT)
                 .compressorCount(activeIds.size()).compressorIds(activeIds).compressorNames(names)
                 .selectedMeterId(selectedMeter == null ? null : selectedMeter.getId())
                 .electricMeterId(resolvedMeter == null ? null : resolvedMeter.getId())
@@ -298,19 +307,21 @@ public class CompressorKpiService {
 
     private CompressorKpiPeriodResponse period(
             double air, double energy, boolean hasData, Double target, int compressorCount) {
+        Double intensity = hasData && air > 0 && energy >= 0 ? round(energy / air, 6) : null;
         String status;
         if (compressorCount == 0) {
             status = "NO_COMPRESSORS";
-        } else if (!hasData) {
+        } else if (!hasData || intensity == null) {
             status = "NO_DATA";
         } else if (target == null || target <= 0) {
             status = "NO_TARGET";
         } else {
-            status = air < target ? "BELOW_TARGET" : "ON_TARGET";
+            status = intensity > target ? "OVER_TARGET"
+                    : intensity < target ? "UNDER_TARGET" : "ON_TARGET";
         }
-        Double deviation = target == null ? null : round(air - target, 3);
-        Double percent = target == null || target <= 0 ? null : round((air - target) / target * 100, 2);
-        Double intensity = air > 0 && energy > 0 ? round(energy / air, 6) : null;
+        Double deviation = target == null || intensity == null ? null : round(intensity - target, 6);
+        Double percent = target == null || target <= 0 || intensity == null
+                ? null : round((intensity - target) / target * 100, 2);
         return CompressorKpiPeriodResponse.builder()
                 .airM3(round(air, 3))
                 .energyKwh(round(energy, 3))
@@ -360,7 +371,7 @@ public class CompressorKpiService {
                 categoryCompressorRepository.findAllByCategory_IdOrderByIdAsc(category.getId());
         return KpiCategoryResponse.builder()
                 .id(category.getId()).code(category.getCode()).name(category.getName())
-                .unit(category.getUnit()).kind(KIND)
+                .unit(UNIT).kind(KIND)
                 .archived(Boolean.TRUE.equals(category.getArchived()))
                 .compressorKpiEnabled(Boolean.TRUE.equals(category.getCompressorKpiEnabled()))
                 .meterIds(List.of()).meterNames(List.of())
@@ -417,6 +428,11 @@ public class CompressorKpiService {
     private double round(double value, int decimals) {
         double factor = Math.pow(10, decimals);
         return Math.round(value * factor) / factor;
+    }
+
+    private static final class EnergyMonths {
+        private final double[] energy = new double[13];
+        private final boolean[] hasData = new boolean[13];
     }
 
     private static final class AirMonths {

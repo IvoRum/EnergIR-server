@@ -7,17 +7,19 @@ intensity KPIs and are never added to production weight.
 ```text
 air output       = sum of active compressor readings in the period (m3)
 electricity      = selected electric meter's usage in the same period (kWh)
-intensity        = electricity / air output (kWh/m3), null without meter or air
-air target       = monthly target in m3
-air deviation    = air m3 - target m3
-status           = NO_COMPRESSORS | NO_DATA | NO_TARGET | BELOW_TARGET | ON_TARGET
+KPI / intensity  = electricity / air output (kWh/m3), null without energy data or positive air
+target           = monthly maximum electricity per air output (kWh/m3)
+deviation        = intensity - target (kWh/m3)
+status           = NO_COMPRESSORS | NO_DATA | NO_TARGET | UNDER_TARGET | OVER_TARGET | ON_TARGET
 ```
 
 The **selected electric meter defaults to the company's main meter**. A specific
 active meter can be chosen for the main KPI and independently for each category.
-Changing the meter does not change the air total or the m3 target; it changes the
-kWh and kWh/m3 figures. Higher air output is positive: output at or above target
-is `ON_TARGET`; lower output is `BELOW_TARGET`.
+Changing the meter does not change the air total or the kWh/m3 target; it changes
+the KPI, deviation and status. Lower electricity consumption per cubic metre is
+better: intensity below target is `UNDER_TARGET`, above is `OVER_TARGET`, and
+equal is `ON_TARGET`. The YTD KPI is total YTD kWh / total YTD m3, not an average
+of monthly intensities.
 
 ## Read the KPI
 
@@ -29,12 +31,12 @@ X-Company-Code: PE-ABC123
 
 ```json
 {
-  "unit": "m3",
+  "unit": "kWh/m3",
   "main": {
     "code": "COMPRESSED_AIR",
     "name": "Compressed air",
     "categoryId": null,
-    "unit": "m3",
+    "unit": "kWh/m3",
     "compressorCount": 2,
     "compressorIds": [1, 2],
     "compressorNames": ["First", "Second"],
@@ -46,10 +48,10 @@ X-Company-Code: PE-ABC123
       "airM3": 4000,
       "energyKwh": 1200,
       "intensityKwhPerM3": 0.3,
-      "target": 3500,
-      "deviation": 500,
-      "deviationPercent": 14.29,
-      "status": "ON_TARGET"
+      "target": 0.25,
+      "deviation": 0.05,
+      "deviationPercent": 20,
+      "status": "OVER_TARGET"
     },
     "ytd": { "...": "same period shape" },
     "monthly": [{ "month": 1, "value": { "...": "same period shape" } }],
@@ -64,7 +66,9 @@ X-Company-Code: PE-ABC123
 - `electricMeterId`/`electricMeterName` are the resolved meter (main when selected is null).
 - `usingMainMeter` tells the UI which label to show.
 - `energyKwh` and `intensityKwhPerM3` are `0`/`null` when no meter is available.
-- `NO_DATA` means no air readings; `NO_COMPRESSORS` means the selection has no
+- `NO_DATA` means missing electricity/air readings or non-positive air output;
+  a measured zero electricity consumption with positive air is a valid zero KPI.
+  `NO_COMPRESSORS` means the selection has no
   active compressors. Missing targets/deviation are explicitly `null`.
 
 ## Electric-meter selection
@@ -112,7 +116,7 @@ Create/update body:
 {
   "name": "Plant air",
   "code": "plant-air",
-  "unit": "m3",
+  "unit": "kWh/m3",
   "compressorIds": [1, 2]
 }
 ```
@@ -142,11 +146,14 @@ Main target uses the existing fixed KPI target endpoint with code
 PUT /api/v1/kpis/targets
 Content-Type: application/json
 
-[{ "code": "COMPRESSED_AIR", "year": 2026, "month": 12, "target": 3500, "unit": "m3", "reason": "Meter calibration" }]
+[{ "code": "COMPRESSED_AIR", "year": 2026, "month": 12, "target": 0.25, "unit": "kWh/m3", "reason": "Meter calibration" }]
 ```
 
-Targets are monthly m3 and recorded in append-only history. They never use the
-electricity kWh/kg target.
+Targets are monthly kWh/m3 and recorded in append-only history. `kWh/m³` is also
+accepted when matching targets. Legacy m3 targets are not used in the KPI and
+are never automatically relabelled or converted; users must set new intensity
+targets. Stored legacy targets and their history remain intact. These targets
+never use the electricity kWh/kg target.
 
 ## Tests
 

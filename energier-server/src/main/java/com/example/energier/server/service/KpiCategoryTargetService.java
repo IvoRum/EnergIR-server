@@ -1,5 +1,6 @@
 package com.example.energier.server.service;
 
+import com.example.energier.server.model.KpiCode;
 import com.example.energier.server.model.request.KpiCategoryTargetRequest;
 import com.example.energier.server.model.responce.KpiCategoryTargetHistoryResponse;
 import com.example.energier.server.model.responce.KpiCategoryTargetResponse;
@@ -35,6 +36,12 @@ public class KpiCategoryTargetService {
 
     @Transactional(readOnly = true)
     public Map<Integer, Double> effectiveTargets(Long categoryId, int year) {
+        return effectiveTargets(categoryId, year, null);
+    }
+
+    /** Optionally require compatible units without relabelling legacy targets. */
+    @Transactional(readOnly = true)
+    public Map<Integer, Double> effectiveTargets(Long categoryId, int year, String unit) {
         Map<Integer, KpiCategoryTarget> saved = new HashMap<>();
         for (KpiCategoryTarget row : targetRepository.findAllByCategory_IdAndYear(categoryId, year)) {
             saved.put(row.getMonth(), row);
@@ -43,6 +50,11 @@ public class KpiCategoryTargetService {
         for (int month = 1; month <= 12; month++) {
             KpiCategoryTarget row = saved.get(month);
             double value = row == null ? 0.0 : row.getTargetValue();
+            if (unit != null && row != null &&
+                    (row.getUnit() == null ||
+                    !unit.equalsIgnoreCase(row.getUnit().replace("³", "3").trim()))) {
+                value = 0;
+            }
             result.put(month, value > 0 ? value : null);
         }
         return result;
@@ -100,7 +112,8 @@ public class KpiCategoryTargetService {
         int month = requireMonth(request.getMonth());
         double target = requireTarget(request.getTarget());
         String unit = request.getUnit() == null || request.getUnit().isBlank()
-                ? category.getUnit()
+                ? ("COMPRESSED_AIR".equals(category.getKind())
+                    ? KpiCode.COMPRESSED_AIR.getUnit() : category.getUnit())
                 : request.getUnit().trim();
 
         KpiCategoryTarget row = targetRepository
