@@ -68,6 +68,11 @@ public class Banner {
     @Column(name = "position_y")
     private Double positionY = 50.0;
 
+    /** HORIZONTAL or VERTICAL; controls the product detail layout. */
+    @Builder.Default
+    @Column(name = "orientation", length = 16)
+    private String orientation = "HORIZONTAL";
+
     @ToString.Exclude
     @EqualsAndHashCode.Exclude
     @Column(name = "data", nullable = false, columnDefinition = "bytea")

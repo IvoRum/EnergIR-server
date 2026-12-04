@@ -23,6 +23,8 @@ public class BannerResponse {
     /** Focal point percentages used for CSS object-position. */
     private Double positionX;
     private Double positionY;
+    /** HORIZONTAL or VERTICAL. */
+    private String orientation;
     private Instant createdOn;
     private Instant updatedOn;
 }

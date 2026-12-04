@@ -16,6 +16,7 @@ deployment does not need a shared upload folder or an external media service.
 | `size` | long | image size in bytes |
 | `positionX` | double | focal point X for `object-position`, 0–100 %, default 50 |
 | `positionY` | double | focal point Y for `object-position`, 0–100 %, default 50 |
+| `orientation` | string | `HORIZONTAL` (full-width banner) or `VERTICAL` (left banner, summary panels right); default `HORIZONTAL` |
 | `createdOn` | instant | |
 | `updatedOn` | instant | changes on every replacement |
 
@@ -46,6 +47,7 @@ Metadata for every banner of the company (no image bytes).
     "size": 481233,
     "positionX": 50.0,
     "positionY": 30.0,
+    "orientation": "HORIZONTAL",
     "createdOn": 1796000000.0,
     "updatedOn": 1796000000.0
   },
@@ -58,6 +60,7 @@ Metadata for every banner of the company (no image bytes).
     "size": 90211,
     "positionX": 50.0,
     "positionY": 50.0,
+    "orientation": "VERTICAL",
     "createdOn": 1796000100.0,
     "updatedOn": 1796000100.0
   }
@@ -78,6 +81,7 @@ Creates or replaces a banner.
 | `productId` | no | product whose banner is set; omit for the home-page banner |
 | `positionX` | no | focal point X percentage, 0–100 (new banners default to 50) |
 | `positionY` | no | focal point Y percentage, 0–100 (new banners default to 50) |
+| `orientation` | no | `HORIZONTAL` or `VERTICAL`; omitted keeps the existing value, new banners default to `HORIZONTAL` |
 
 ```bash
 # Company home-page banner
@@ -85,10 +89,11 @@ curl -X POST http://localhost:8080/api/v1/banners \
   -H "Authorization: Bearer $TOKEN" \
   -F "file=@home.png"
 
-# Product banner
+# Product banner, vertical layout
 curl -X POST http://localhost:8080/api/v1/banners \
   -H "Authorization: Bearer $TOKEN" \
   -F "productId=3" \
+  -F "orientation=VERTICAL" \
   -F "file=@product-3.jpg"
 ```
 

@@ -13,8 +13,8 @@ public enum KpiCode {
     WATER("Water", "m3/kg", 0.0047),
     GAS("Gas", "m3/kg", 0.05621135469364811),
     ELECTRICITY("Electricity", "kWh/kg", 0.24),
-    /** Air output in m3; no default target until the client sets one. */
-    COMPRESSED_AIR("Compressed air", "m3", 0);
+    /** Electricity per m3 of compressed air; no default target. */
+    COMPRESSED_AIR("Compressed air", "kWh/m3", 0);
 
     private final String displayName;
     private final String unit;
@@ -43,7 +43,7 @@ public enum KpiCode {
     }
 
     public String getEnergyUnit() {
-        return this == WATER || this == GAS || this == COMPRESSED_AIR ? "m3" : "kWh";
+        return this == WATER || this == GAS ? "m3" : "kWh";
     }
 
     public static KpiCode from(String value) {

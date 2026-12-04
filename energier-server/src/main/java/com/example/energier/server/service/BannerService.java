@@ -96,11 +96,13 @@ public class BannerService {
             Integer productId,
             Double positionX,
             Double positionY,
+            String orientation,
             MultipartFile file
     ) {
         validateFile(file);
         validatePosition("positionX", positionX);
         validatePosition("positionY", positionY);
+        String requestedOrientation = normalizeOrientation(orientation);
 
         Product product = productId == null ? null : findProduct(companyId, productId);
         String contentType = resolveContentType(file);
@@ -126,6 +128,11 @@ public class BannerService {
         banner.setSize(file.getSize());
         if (positionX != null) banner.setPositionX(positionX);
         if (positionY != null) banner.setPositionY(positionY);
+        if (requestedOrientation != null) {
+            banner.setOrientation(requestedOrientation);
+        } else if (banner.getOrientation() == null) {
+            banner.setOrientation("HORIZONTAL");
+        }
         banner.setUpdatedOn(now);
 
         return toResponse(bannerRepository.save(banner));
@@ -192,6 +199,20 @@ public class BannerService {
         }
     }
 
+    private String normalizeOrientation(String value) {
+        if (value == null || value.isBlank()) return null;
+        String normalized = value.trim().toUpperCase(Locale.ROOT);
+        if (!normalized.equals("HORIZONTAL") && !normalized.equals("VERTICAL")) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "orientation must be HORIZONTAL or VERTICAL");
+        }
+        return normalized;
+    }
+
+    private String orientationOrDefault(String value) {
+        return value == null || value.isBlank() ? "HORIZONTAL" : value;
+    }
+
     private void validatePosition(String field, Double value) {
         if (value != null && (!Double.isFinite(value) || value < 0 || value > 100)) {
             throw new ResponseStatusException(
@@ -246,6 +267,7 @@ public class BannerService {
                 .size(banner.getSize())
                 .positionX(positionOrDefault(banner.getPositionX()))
                 .positionY(positionOrDefault(banner.getPositionY()))
+                .orientation(orientationOrDefault(banner.getOrientation()))
                 .createdOn(banner.getCreatedOn())
                 .updatedOn(banner.getUpdatedOn())
                 .build();
@@ -261,6 +283,7 @@ public class BannerService {
                 .size(banner.getSize() == null ? 0L : banner.getSize())
                 .positionX(positionOrDefault(banner.getPositionX()))
                 .positionY(positionOrDefault(banner.getPositionY()))
+                .orientation(orientationOrDefault(banner.getOrientation()))
                 .createdOn(banner.getCreatedOn())
                 .updatedOn(banner.getUpdatedOn())
                 .build();

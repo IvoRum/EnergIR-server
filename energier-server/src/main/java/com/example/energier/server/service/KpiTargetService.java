@@ -54,6 +54,13 @@ public class KpiTargetService {
             for (int month = 1; month <= 12; month++) {
                 KpiTarget row = saved.get(key(code.name(), month));
                 double value = row != null ? row.getTargetValue() : code.getDefaultTarget();
+                // Legacy air-volume targets cannot be compared to kWh/m3.
+                // Keep the stored row/history until the user sets a new target.
+                if (code == KpiCode.COMPRESSED_AIR && row != null &&
+                        (row.getUnit() == null ||
+                        !code.getUnit().equalsIgnoreCase(row.getUnit().replace("³", "3").trim()))) {
+                    value = 0;
+                }
                 months.put(month, value > 0 ? value : null);
             }
             result.put(code, months);

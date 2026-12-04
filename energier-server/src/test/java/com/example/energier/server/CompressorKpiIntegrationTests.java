@@ -86,7 +86,7 @@ class CompressorKpiIntegrationTests {
     }
 
     @Test
-    void mainAndCategoryIntensityUseSelectedMetersAndAirTargetsStaySeparate() {
+    void mainAndCategoryKpisCompareSelectedMeterIntensityToTargets() {
         Company company = companies.save(Company.builder().name("Air KPI")
                 .code("air-kpi-" + System.nanoTime()).createdOn(Instant.now()).build());
         ElectricMeter main = meter(company, "Main meter", true);
@@ -107,19 +107,23 @@ class CompressorKpiIntegrationTests {
                 .createdOn(Instant.now()).updatedOn(Instant.now()).build());
         links.save(KpiCategoryCompressor.builder().category(category).compressor(first).build());
         categoryTargets.save(KpiCategoryTarget.builder().category(category).year(2026).month(1)
-                .targetValue(500).unit("m³").createdOn(Instant.now()).updatedOn(Instant.now()).build());
+                .targetValue(1.25).unit("kWh/m³").createdOn(Instant.now()).updatedOn(Instant.now()).build());
         mainTargets.save(KpiTarget.builder().company(company).code(KpiCode.COMPRESSED_AIR.name())
-                .year(2026).month(1).targetValue(250).unit("m³")
+                .year(2026).month(1).targetValue(0.3).unit("kWh/m3")
                 .createdOn(Instant.now()).updatedOn(Instant.now()).build());
 
         entityManager.flush();
         entityManager.clear();
 
         var response = kpis.getKpis(company.getId(), 2026, 1);
+        assertEquals("kWh/m3", response.getUnit());
         var mainRow = response.getMain();
+        assertEquals("kWh/m3", mainRow.getUnit());
         assertEquals(300, mainRow.getMonth().getAirM3(), 0.0001);
-        assertEquals(250, mainRow.getMonth().getTarget(), 0.0001);
-        assertEquals("ON_TARGET", mainRow.getMonth().getStatus());
+        assertEquals(0.3, mainRow.getMonth().getTarget(), 0.0001);
+        assertEquals("OVER_TARGET", mainRow.getMonth().getStatus());
+        assertEquals(0.033333, mainRow.getMonth().getDeviation(), 0.000001);
+        assertEquals(11.11, mainRow.getMonth().getDeviationPercent(), 0.001);
         assertTrue(mainRow.isUsingMainMeter());
         assertNull(mainRow.getSelectedMeterId());
         assertEquals(main.getId(), mainRow.getElectricMeterId());
@@ -128,8 +132,10 @@ class CompressorKpiIntegrationTests {
 
         var cat = response.getCategories().get(0);
         assertEquals(100, cat.getMonth().getAirM3(), 0.0001);
-        assertEquals(500, cat.getMonth().getTarget(), 0.0001);
-        assertEquals("BELOW_TARGET", cat.getMonth().getStatus());
+        assertEquals(1.25, cat.getMonth().getTarget(), 0.0001);
+        assertEquals("UNDER_TARGET", cat.getMonth().getStatus());
+        assertEquals(-0.25, cat.getMonth().getDeviation(), 0.0001);
+        assertEquals(-20, cat.getMonth().getDeviationPercent(), 0.0001);
         assertEquals(100, cat.getMonth().getEnergyKwh(), 0.0001);
         assertEquals(1, cat.getMonth().getIntensityKwhPerM3(), 0.0001);
         assertEquals(List.of(first.getId()), cat.getCompressorIds());
@@ -141,6 +147,8 @@ class CompressorKpiIntegrationTests {
         assertEquals(specific.getId(), specificCat.getSelectedMeterId());
         assertEquals(200, specificCat.getMonth().getEnergyKwh(), 0.0001);
         assertEquals(2, specificCat.getMonth().getIntensityKwhPerM3(), 0.0001);
+        assertEquals("OVER_TARGET", specificCat.getMonth().getStatus());
+        assertEquals(0.75, specificCat.getMonth().getDeviation(), 0.0001);
         assertEquals(specific.getId(), kpis.getCategories(company.getId()).get(0)
                 .getCompressorKpiElectricMeterId());
 
@@ -201,12 +209,15 @@ class CompressorKpiIntegrationTests {
         Company company = companies.save(Company.builder().name("Air target")
                 .code("air-target-" + System.nanoTime()).createdOn(Instant.now()).build());
         Compressor compressor = compressor(company, "Targeted");
+        ElectricMeter meter = meter(company, "Compressor room", true);
+        energyReading(meter, 0, 1);
+        energyReading(meter, 60, 2);
         airReading(compressor, 120, 2);
         targetService.upsertAll(company.getId(), List.of(KpiTargetRequest.builder()
                 .code(KpiCode.COMPRESSED_AIR.name()).year(2026).month(1)
-                .target(100.0).unit("m³").reason("Integration test").build()), "test");
+                .target(0.5).reason("Integration test").build()), "test");
         var row = kpis.getKpis(company.getId(), 2026, 1).getMain();
-        assertEquals(100, row.getMonth().getTarget(), 0.0001);
+        assertEquals(0.5, row.getMonth().getTarget(), 0.0001);
         assertEquals("ON_TARGET", row.getMonth().getStatus());
     }
 
@@ -230,9 +241,91 @@ class CompressorKpiIntegrationTests {
         var row = kpis.getKpis(company.getId(), 2026, 1).getCategories().get(0);
         assertEquals(40, row.getMonth().getAirM3(), 0.0001);
         assertNull(row.getMonth().getTarget());
-        assertEquals("NO_TARGET", row.getMonth().getStatus());
+        assertEquals("NO_DATA", row.getMonth().getStatus());
+        assertNull(row.getMonth().getIntensityKwhPerM3());
         assertNull(row.getMonth().getDeviationPercent());
         assertNotNull(created.getId());
+    }
+
+    @Test
+    void legacyVolumeTargetsAreNotRelabelledAsIntensity() {
+        Company company = companies.save(Company.builder().name("Legacy air targets")
+                .code("air-legacy-" + System.nanoTime()).createdOn(Instant.now()).build());
+        ElectricMeter meter = meter(company, "Compressor room", true);
+        energyReading(meter, 0, 1);
+        energyReading(meter, 20, 2);
+        Compressor compressor = compressor(company, "Legacy");
+        airReading(compressor, 100, 2);
+        mainTargets.save(KpiTarget.builder().company(company).code(KpiCode.COMPRESSED_AIR.name())
+                .year(2026).month(1).targetValue(500).unit("m3")
+                .createdOn(Instant.now()).updatedOn(Instant.now()).build());
+        KpiCategory category = categories.save(KpiCategory.builder()
+                .company(company).code("legacy").name("Legacy").unit("m3")
+                .kind("COMPRESSED_AIR").archived(false)
+                .createdOn(Instant.now()).updatedOn(Instant.now()).build());
+        links.save(KpiCategoryCompressor.builder().category(category).compressor(compressor).build());
+        categoryTargets.save(KpiCategoryTarget.builder().category(category).year(2026).month(1)
+                .targetValue(500).unit("m³").createdOn(Instant.now()).updatedOn(Instant.now()).build());
+
+        var response = kpis.getKpis(company.getId(), 2026, 1);
+        for (var row : List.of(response.getMain(), response.getCategories().get(0))) {
+            assertEquals(0.2, row.getMonth().getIntensityKwhPerM3(), 0.0001);
+            assertNull(row.getMonth().getTarget());
+            assertNull(row.getMonth().getDeviation());
+            assertEquals("NO_TARGET", row.getMonth().getStatus());
+        }
+        assertEquals("m3", mainTargets.findByCompany_IdAndCodeAndYearAndMonth(
+                company.getId(), KpiCode.COMPRESSED_AIR.name(), 2026, 1).orElseThrow().getUnit());
+        assertEquals("m³", categoryTargets.findByCategory_IdAndYearAndMonth(
+                category.getId(), 2026, 1).orElseThrow().getUnit());
+    }
+
+    @Test
+    void monthlyAndYtdUseEnergyDividedByAirForTheSamePeriod() {
+        Company company = companies.save(Company.builder().name("Air periods")
+                .code("air-periods-" + System.nanoTime()).createdOn(Instant.now()).build());
+        ElectricMeter meter = meter(company, "Compressor room", true);
+        energyReading(meter, 0, 1);
+        energyReading(meter, 90, 2);
+        Compressor compressor = compressor(company, "Periods");
+        airReading(compressor, 90, 2);
+        Instant february = LocalDate.of(2026, 2, 2).atTime(12, 0)
+                .atZone(ZoneId.systemDefault()).toInstant();
+        energyReadings.save(ElectricMeterEnergyReading.builder().meter(meter)
+                .totalActiveEnergyImportTariff1(150000.0).createdOn(february).build());
+        readings.save(CompressorReading.builder().compressor(compressor).quantity(30)
+                .recordedOn(february).createdOn(Instant.now()).build());
+
+        var row = kpis.getKpis(company.getId(), 2026, 2).getMain();
+        assertEquals(60, row.getMonth().getEnergyKwh(), 0.0001);
+        assertEquals(2, row.getMonth().getIntensityKwhPerM3(), 0.0001);
+        assertEquals(1, row.getMonthly().get(0).getValue().getIntensityKwhPerM3(), 0.0001);
+        assertEquals(2, row.getMonthly().get(1).getValue().getIntensityKwhPerM3(), 0.0001);
+        assertEquals(150.0 / 120, row.getYtd().getIntensityKwhPerM3(), 0.0001);
+        assertEquals("NO_TARGET", row.getMonth().getStatus());
+    }
+
+    @Test
+    void zeroAirOrMissingElectricityDoesNotProduceAnIntensity() {
+        Company company = companies.save(Company.builder().name("Air missing data")
+                .code("air-missing-" + System.nanoTime()).createdOn(Instant.now()).build());
+        ElectricMeter meter = meter(company, "Compressor room", true);
+        Compressor compressor = compressor(company, "Missing data");
+        airReading(compressor, 100, 2);
+        var missing = kpis.getKpis(company.getId(), 2026, 1).getMain();
+        assertNull(missing.getMonth().getIntensityKwhPerM3());
+        assertEquals("NO_DATA", missing.getMonth().getStatus());
+
+        energyReading(meter, 0, 1);
+        energyReading(meter, 0, 2);
+        var zero = kpis.getKpis(company.getId(), 2026, 1).getMain();
+        assertEquals(0, zero.getMonth().getIntensityKwhPerM3(), 0.0001);
+
+        airReading(compressor, -100, 3);
+        var noAir = kpis.getKpis(company.getId(), 2026, 1).getMain();
+        assertNull(noAir.getMonth().getIntensityKwhPerM3());
+        assertNull(noAir.getMonth().getDeviation());
+        assertEquals("NO_DATA", noAir.getMonth().getStatus());
     }
 
     @Test

@@ -26,6 +26,9 @@ public interface ElectricMeterEnergyReadingRepository extends JpaRepository<Elec
     Optional<ElectricMeterEnergyReading> findFirstByMeter_IdAndCreatedOnGreaterThanOrderByCreatedOnAsc(
             Integer meterId, Instant createdOn);
 
+    Optional<ElectricMeterEnergyReading> findFirstByMeter_IdAndCreatedOnGreaterThanEqualOrderByCreatedOnAsc(
+            Integer meterId, Instant createdOn);
+
     List<ElectricMeterEnergyReading> findByMeter_IdAndCreatedOnGreaterThanEqualOrderByIdAsc(
             Integer meterId, Instant since, Pageable pageable);
 

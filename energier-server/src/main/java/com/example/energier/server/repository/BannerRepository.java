@@ -49,6 +49,7 @@ public interface BannerRepository extends JpaRepository<Banner, Integer> {
                    b.size as size,
                    b.positionX as positionX,
                    b.positionY as positionY,
+                   b.orientation as orientation,
                    b.createdOn as createdOn,
                    b.updatedOn as updatedOn
             from Banner b
