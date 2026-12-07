@@ -22,6 +22,8 @@ public class GroupNodeResponse {
     private String name;
     private String description;
     private String color;
+    /** Effective GAS group multiplier (1 for legacy rows); null for other modules. */
+    private Double gasCoefficient;
     /** null for a root group. */
     private Integer parentId;
     private boolean archived;

@@ -46,6 +46,10 @@ public class GroupNode {
     @Column(length = 32)
     private String color;
 
+    /** GAS only: group volume = measured member volume × coefficient. Null means 1. */
+    @Column(name = "gas_coefficient")
+    private Double gasCoefficient;
+
     /** Parent group; null for a root group. */
     @ManyToOne(optional = true)
     @JoinColumn(name = "parent_id")
