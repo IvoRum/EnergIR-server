@@ -17,5 +17,7 @@ public class UpdateGroupNodeRequest {
     private String name;
     private String description;
     private String color;
+    /** GAS only; omitted/null keeps the current value. Set 1 to remove correction. */
+    private Double gasCoefficient;
     private Integer parentId;
 }

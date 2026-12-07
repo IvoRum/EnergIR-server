@@ -59,6 +59,7 @@ public class GroupNodeService {
                 .name(requireText(request.getName(), "Group name"))
                 .description(trimToNull(request.getDescription()))
                 .color(trimToNull(request.getColor()))
+                .gasCoefficient(gasCoefficient(module, request.getGasCoefficient()))
                 .parent(parent)
                 .createdOn(Instant.now())
                 .build();
@@ -72,6 +73,9 @@ public class GroupNodeService {
         if (request.getName() != null) node.setName(requireText(request.getName(), "Group name"));
         if (request.getDescription() != null) node.setDescription(trimToNull(request.getDescription()));
         if (request.getColor() != null) node.setColor(trimToNull(request.getColor()));
+        if (request.getGasCoefficient() != null) {
+            node.setGasCoefficient(gasCoefficient(module, request.getGasCoefficient()));
+        }
         if (request.getParentId() != null) {
             if (request.getParentId() == 0) {
                 node.setParent(null);
@@ -249,6 +253,20 @@ public class GroupNodeService {
         }
     }
 
+    private Double gasCoefficient(GroupModule module, Double coefficient) {
+        if (module != GroupModule.GAS) {
+            if (coefficient != null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "gasCoefficient is supported only for GAS groups");
+            }
+            return null;
+        }
+        if (coefficient == null) return 1.0;
+        if (!Double.isFinite(coefficient) || coefficient <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Gas group coefficient must be finite and greater than zero");
+        }
+        return coefficient;
+    }
+
     private String requireText(String value, String field) {
         String trimmed = value == null ? "" : value.trim();
         if (trimmed.isEmpty()) {
@@ -270,6 +288,8 @@ public class GroupNodeService {
                 .name(node.getName())
                 .description(node.getDescription())
                 .color(node.getColor())
+                .gasCoefficient(node.getModule() == GroupModule.GAS
+                        ? gasCoefficient(GroupModule.GAS, node.getGasCoefficient()) : null)
                 .parentId(node.getParent() != null ? node.getParent().getId() : null)
                 .archived(Boolean.TRUE.equals(node.getArchived()))
                 .createdOn(node.getCreatedOn().atZone(ZoneId.systemDefault()).toLocalDate().toString())
