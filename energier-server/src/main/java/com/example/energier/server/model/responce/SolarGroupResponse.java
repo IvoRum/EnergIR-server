@@ -14,4 +14,5 @@ public class SolarGroupResponse {
     private String name;
     private String description;
     private String color;
+    private Boolean archived;
 }
