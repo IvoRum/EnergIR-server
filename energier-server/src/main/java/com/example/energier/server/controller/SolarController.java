@@ -62,6 +62,25 @@ public class SolarController {
         return ResponseEntity.noContent().build();
     }
 
+    /** Soft delete: keeps the group and its panels, hides it from the active list. */
+    @PutMapping("/groups/{id}/archive")
+    public ResponseEntity<SolarGroupResponse> archiveGroup(
+            Authentication authentication,
+            @PathVariable Integer id
+    ) {
+        Integer companyId = companyService.requireCompanyId(authentication.getName());
+        return ResponseEntity.ok(solarService.setGroupArchived(companyId, id, true));
+    }
+
+    @PutMapping("/groups/{id}/unarchive")
+    public ResponseEntity<SolarGroupResponse> unarchiveGroup(
+            Authentication authentication,
+            @PathVariable Integer id
+    ) {
+        Integer companyId = companyService.requireCompanyId(authentication.getName());
+        return ResponseEntity.ok(solarService.setGroupArchived(companyId, id, false));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<SolarPanelResponse> getById(
             Authentication authentication,

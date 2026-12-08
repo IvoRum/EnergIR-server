@@ -197,6 +197,14 @@ public class SolarService {
         groupRepository.delete(group);
     }
 
+    /** Soft delete: keeps the group, its panels and readings, and hides it from the active list. */
+    public SolarGroupResponse setGroupArchived(Integer companyId, Integer id, boolean archived) {
+        SolarGroup group = groupRepository.findByIdAndCompany_Id(id, companyId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Solar group not found"));
+        group.setArchived(archived);
+        return toGroupResponse(groupRepository.save(group));
+    }
+
     public SolarPanelResponse addReading(Integer companyId, Integer panelId, CreateSolarReadingRequest request) {
         SolarPanel panel = findPanel(companyId, panelId);
 
@@ -463,6 +471,7 @@ public class SolarService {
                 .name(group.getName())
                 .description(group.getDescription())
                 .color(group.getColor())
+                .archived(Boolean.TRUE.equals(group.getArchived()))
                 .build();
     }
 }

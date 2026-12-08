@@ -32,6 +32,9 @@ public class SolarGroup {
     /** Hex color used by the dashboard, e.g. #f59e0b. */
     private String color;
 
+    /** Soft delete: archived groups keep their panels and readings. */
+    private Boolean archived;
+
     @Column(name = "created_on", nullable = false)
     private Instant createdOn;
 }
