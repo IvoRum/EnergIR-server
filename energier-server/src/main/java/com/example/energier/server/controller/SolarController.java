@@ -10,6 +10,9 @@ import com.example.energier.server.model.responce.SolarGroupResponse;
 import com.example.energier.server.model.responce.SolarPanelResponse;
 import com.example.energier.server.service.CompanyService;
 import com.example.energier.server.service.SolarService;
+import com.example.energier.server.service.SolarYieldImportService;
+import com.example.energier.server.model.request.SolarYieldImportRequest;
+import com.example.energier.server.model.responce.SolarYieldImportResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -26,6 +29,14 @@ public class SolarController {
 
     private final SolarService solarService;
     private final CompanyService companyService;
+    private final SolarYieldImportService yieldImportService;
+
+    @PostMapping("/import-yield")
+    public ResponseEntity<SolarYieldImportResponse> importYield(
+            Authentication authentication, @RequestBody SolarYieldImportRequest request) {
+        Integer companyId = companyService.requireCompanyId(authentication.getName());
+        return ResponseEntity.ok(yieldImportService.importYield(companyId, request));
+    }
 
     @GetMapping
     public ResponseEntity<List<SolarPanelResponse>> getAll(
