@@ -2,11 +2,14 @@ package com.example.energier.server.controller;
 
 import com.example.energier.server.model.request.CreateElectricMeterEnergyReadingRequest;
 import com.example.energier.server.model.request.CreateMeterReadingRequest;
+import com.example.energier.server.model.request.ImportElectricMeterReadingsRequest;
 import com.example.energier.server.model.request.UpdateElectricMeterEnergyReadingRequest;
 import com.example.energier.server.model.responce.ElectricMeterEnergyReadingResponse;
+import com.example.energier.server.model.responce.ImportElectricMeterReadingsResponse;
 import com.example.energier.server.model.responce.PagedResponse;
 import com.example.energier.server.service.CompanyService;
 import com.example.energier.server.service.ElectricMeterEnergyReadingService;
+import com.example.energier.server.service.ElectricMeterReadingImportService;
 import com.example.energier.server.service.ElectricMeterService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -27,6 +30,20 @@ public class ElectricMeterEnergyReadingController {
     private final ElectricMeterEnergyReadingService readingService;
     private final ElectricMeterService electricMeterService;
     private final CompanyService companyService;
+    private final ElectricMeterReadingImportService readingImportService;
+
+    /**
+     * Appends absolute partner counter snapshots by meter name. Never updates an
+     * existing timestamp: identical rows are skipped, conflicting rows 409.
+     */
+    @PostMapping("/api/v1/meters/import-readings")
+    public ResponseEntity<ImportElectricMeterReadingsResponse> importReadings(
+            Authentication authentication,
+            @RequestBody ImportElectricMeterReadingsRequest request
+    ) {
+        Integer companyId = companyService.requireCompanyId(authentication.getName());
+        return ResponseEntity.ok(readingImportService.importReadings(companyId, request));
+    }
 
     @PostMapping("/api/v1/readings")
     public ResponseEntity<ElectricMeterEnergyReadingResponse> create(
