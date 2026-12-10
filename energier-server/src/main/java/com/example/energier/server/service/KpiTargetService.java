@@ -84,9 +84,9 @@ public class KpiTargetService {
         Map<Integer, String> result = new HashMap<>();
         for (int month = 1; month <= 12; month++) {
             KpiTarget row = saved.get(month);
-            result.put(month, row == null || row.getUnit() == null
-                    ? code.getUnit()
-                    : row.getUnit());
+            // Null on a stored row means its unit predates the unit field, so
+            // leave it null and let the caller treat it as legacy.
+            result.put(month, row == null ? code.getUnit() : row.getUnit());
         }
         return result;
     }
