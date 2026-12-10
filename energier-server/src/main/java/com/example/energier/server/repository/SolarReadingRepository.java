@@ -18,5 +18,7 @@ public interface SolarReadingRepository extends JpaRepository<SolarReading, Long
 
     Optional<SolarReading> findByIdAndPanel_Id(Long id, Integer panelId);
 
+    Optional<SolarReading> findByImportKey(String importKey);
+
     void deleteAllByPanel_Id(Integer panelId);
 }

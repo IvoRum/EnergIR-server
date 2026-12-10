@@ -1,0 +1,10 @@
+// Test dependencies (H2) are available only in this explicitly selected local QA task.
+allprojects {
+    afterEvaluate {
+        tasks.register('solarQaServer', JavaExec) {
+            dependsOn tasks.named('testClasses')
+            classpath = sourceSets.test.runtimeClasspath
+            mainClass = 'com.example.energier.server.EnergierServerApplication'
+        }
+    }
+}

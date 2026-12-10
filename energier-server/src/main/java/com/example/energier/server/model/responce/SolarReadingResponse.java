@@ -10,6 +10,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @NoArgsConstructor
 public class SolarReadingResponse {
+    private String importSource;
     private Long id;
     private Integer panelId;
     private double powerOutput;

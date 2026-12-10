@@ -208,7 +208,7 @@ public class SolarService {
     public SolarPanelResponse addReading(Integer companyId, Integer panelId, CreateSolarReadingRequest request) {
         SolarPanel panel = findPanel(companyId, panelId);
 
-        if (request.getPowerOutput() == null || request.getPowerOutput() < 0) {
+        if (request.getPowerOutput() == null || !Double.isFinite(request.getPowerOutput()) || request.getPowerOutput() < 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Power output cannot be negative");
         }
 
@@ -217,13 +217,14 @@ public class SolarService {
         SolarReading reading = SolarReading.builder()
                 .panel(panel)
                 .powerOutput(request.getPowerOutput())
+                .unit(readingUnit(request.getUnit(), panel.getUnit()))
                 .irradiance(positiveOrNull(request.getIrradiance(), "Irradiance"))
                 .recordedOn(recordedOn)
                 .createdOn(Instant.now())
                 .build();
         readingRepository.save(reading);
 
-        refreshFromLatestReading(panel);
+        if (!isEnergy(reading)) refreshFromLatestReading(panel);
 
         return toResponse(panel);
     }
@@ -234,7 +235,7 @@ public class SolarService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Solar reading not found"));
 
         readingRepository.delete(reading);
-        refreshFromLatestReading(panel);
+        if (!isEnergy(reading)) refreshFromLatestReading(panel);
     }
 
     /** Edits a stored reading and keeps the panel's latest output in step. */
@@ -249,15 +250,25 @@ public class SolarService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Solar reading not found"));
 
         if (request.getPowerOutput() != null) {
-            if (request.getPowerOutput() < 0) {
+            if (!Double.isFinite(request.getPowerOutput()) || request.getPowerOutput() < 0) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Power output cannot be negative");
             }
             reading.setPowerOutput(request.getPowerOutput());
+        }
+        if (request.getUnit() != null) {
+            String unit = readingUnit(request.getUnit(), panel.getUnit());
+            if (reading.getImportKey() != null && !unit.equals("kWh")) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Imported daily yield must remain in kWh");
+            }
+            reading.setUnit(unit);
         }
         if (request.getIrradiance() != null) {
             reading.setIrradiance(positiveOrNull(request.getIrradiance(), "Irradiance"));
         }
         if (request.getDate() != null || request.getTime() != null) {
+            if (reading.getImportKey() != null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Imported daily yield date cannot be changed");
+            }
             String date = (request.getDate() == null || request.getDate().isBlank())
                     ? reading.getRecordedOn().atZone(ZoneId.systemDefault()).toLocalDate().toString()
                     : request.getDate();
@@ -265,7 +276,7 @@ public class SolarService {
         }
         readingRepository.save(reading);
 
-        refreshFromLatestReading(panel);
+        if (!isEnergy(reading)) refreshFromLatestReading(panel);
 
         return toResponse(panel);
     }
@@ -285,7 +296,8 @@ public class SolarService {
 
     /** Current output is the newest reading, so deleting/editing one must recompute it. */
     private void refreshFromLatestReading(SolarPanel panel) {
-        List<SolarReading> readings = readingRepository.findByPanel_IdOrderByRecordedOnDesc(panel.getId());
+        List<SolarReading> readings = readingRepository.findByPanel_IdOrderByRecordedOnDesc(panel.getId()).stream()
+                .filter(reading -> !isEnergy(reading)).toList();
         if (readings.isEmpty()) {
             panel.setCurrentOutput(0);
             panel.setEfficiency(0);
@@ -293,12 +305,38 @@ public class SolarService {
             panel.setStatus("offline");
         } else {
             SolarReading latest = readings.get(0);
-            panel.setCurrentOutput(latest.getPowerOutput());
+            double output = latest.getPowerOutput() * powerToKw(latest.getUnit() == null ? panel.getUnit() : latest.getUnit()) / powerToKw(panel.getUnit());
+            panel.setCurrentOutput(output);
             panel.setLastUpdated(latest.getRecordedOn());
-            panel.setEfficiency(clampPercentage(null, latest.getPowerOutput(), panel.getCapacity()));
-            panel.setStatus(statusFor(latest.getPowerOutput(), panel.getCapacity()));
+            panel.setEfficiency(clampPercentage(null, output, panel.getCapacity()));
+            panel.setStatus(statusFor(output, panel.getCapacity()));
         }
         panelRepository.save(panel);
+    }
+
+    private String readingUnit(String unit, String fallback) {
+        String value = defaultIfBlank(unit, fallback);
+        if (!List.of("W", "kW", "MW", "Wh", "kWh", "MWh").contains(value)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported solar reading unit");
+        }
+        return value;
+    }
+
+    private double powerToKw(String unit) {
+        if ("W".equals(unit)) return 0.001;
+        if ("MW".equals(unit)) return 1000;
+        return 1;
+    }
+
+    private boolean isEnergy(SolarReading reading) {
+        return List.of("Wh", "kWh", "MWh").contains(reading.getUnit() == null ? "" : reading.getUnit());
+    }
+
+    private double generationKwh(SolarReading reading) {
+        if ("Wh".equals(reading.getUnit())) return reading.getPowerOutput() / 1000;
+        if ("MWh".equals(reading.getUnit())) return reading.getPowerOutput() * 1000;
+        // Preserve the legacy aggregation for old readings without an energy unit.
+        return reading.getPowerOutput();
     }
 
     private String statusFor(double currentOutput, double capacity) {
@@ -409,7 +447,7 @@ public class SolarService {
 
         double monthlyTotal = readings.stream()
                 .filter(r -> !r.getRecordedOn().isBefore(now.minus(30, ChronoUnit.DAYS)))
-                .mapToDouble(SolarReading::getPowerOutput)
+                .mapToDouble(this::generationKwh)
                 .sum();
 
         List<Double> weeklyGeneration = new ArrayList<>(Collections.nCopies(7, 0.0));
@@ -419,7 +457,7 @@ public class SolarService {
             long daysAgo = ChronoUnit.DAYS.between(day, today);
             if (daysAgo >= 0 && daysAgo < 7) {
                 int index = 6 - (int) daysAgo;
-                weeklyGeneration.set(index, weeklyGeneration.get(index) + reading.getPowerOutput());
+                weeklyGeneration.set(index, weeklyGeneration.get(index) + generationKwh(reading));
             }
         }
 
@@ -455,10 +493,11 @@ public class SolarService {
     private SolarReadingResponse toReadingResponse(SolarReading reading, String panelUnit) {
         ZonedDateTime zoned = reading.getRecordedOn().atZone(ZoneId.systemDefault());
         return SolarReadingResponse.builder()
+                .importSource(reading.getImportSource())
                 .id(reading.getId())
                 .panelId(reading.getPanel().getId())
                 .powerOutput(reading.getPowerOutput())
-                .unit(panelUnit)
+                .unit(reading.getUnit() == null ? panelUnit : reading.getUnit())
                 .irradiance(reading.getIrradiance())
                 .date(zoned.toLocalDate().toString())
                 .timestamp(reading.getRecordedOn().toEpochMilli())

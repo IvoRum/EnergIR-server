@@ -5,7 +5,7 @@ import lombok.*;
 
 import java.time.Instant;
 
-/** A single power-output reading for a solar panel. */
+/** A solar power reading or an explicitly unit-labelled daily energy yield. */
 @Data
 @Builder
 @NoArgsConstructor
@@ -24,9 +24,19 @@ public class SolarReading {
     @JoinColumn(name = "panel_id", nullable = false)
     private SolarPanel panel;
 
-    /** Power produced at the recorded time, in the panel's unit. */
+    /** Measured value; the legacy column name is retained for compatibility. */
     @Column(name = "power_output", nullable = false)
     private double powerOutput;
+
+    /** Null on legacy power readings; energy yield imports explicitly store kWh. */
+    private String unit;
+
+    /** One daily yield per inverter; nullable for non-imported readings. */
+    @Column(name = "import_key", unique = true)
+    private String importKey;
+
+    @Column(name = "import_source")
+    private String importSource;
 
     /** Irradiance in W/m², when the device reports it. */
     private Double irradiance;
