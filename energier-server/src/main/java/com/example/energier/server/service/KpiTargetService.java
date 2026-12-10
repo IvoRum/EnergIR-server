@@ -68,6 +68,29 @@ public class KpiTargetService {
         return result;
     }
 
+    /**
+     * Effective unit for each month of one fixed KPI. A missing row uses the
+     * code's current unit; a stored row keeps the unit it was saved with so
+     * callers can convert legacy targets (for example old m3/kg gas targets).
+     */
+    @Transactional(readOnly = true)
+    public Map<Integer, String> effectiveUnits(Integer companyId, int year, KpiCode code) {
+        Map<Integer, KpiTarget> saved = new HashMap<>();
+        for (KpiTarget row : targetRepository.findAllByCompany_IdAndYear(companyId, year)) {
+            if (code.name().equals(row.getCode())) {
+                saved.put(row.getMonth(), row);
+            }
+        }
+        Map<Integer, String> result = new HashMap<>();
+        for (int month = 1; month <= 12; month++) {
+            KpiTarget row = saved.get(month);
+            result.put(month, row == null || row.getUnit() == null
+                    ? code.getUnit()
+                    : row.getUnit());
+        }
+        return result;
+    }
+
     @Transactional(readOnly = true)
     public List<KpiTargetResponse> getTargets(Integer companyId, int year) {
         int effectiveYear = requireYear(year);

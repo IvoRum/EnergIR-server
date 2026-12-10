@@ -18,6 +18,7 @@ import com.example.energier.server.persistence.KpiCategory;
 import com.example.energier.server.persistence.KpiCategoryMeter;
 import com.example.energier.server.persistence.KpiCategoryProductionGroup;
 import com.example.energier.server.persistence.ProductionRecord;
+import com.example.energier.server.persistence.UtilityCost;
 import com.example.energier.server.persistence.WaterMeter;
 import com.example.energier.server.persistence.WaterReading;
 import com.example.energier.server.repository.ElectricMeterEnergyReadingRepository;
@@ -30,6 +31,7 @@ import com.example.energier.server.repository.KpiCategoryMeterRepository;
 import com.example.energier.server.repository.KpiCategoryProductionGroupRepository;
 import com.example.energier.server.repository.KpiCategoryRepository;
 import com.example.energier.server.repository.ProductionRecordRepository;
+import com.example.energier.server.repository.UtilityCostRepository;
 import com.example.energier.server.repository.WaterMeterRepository;
 import com.example.energier.server.repository.WaterReadingRepository;
 import lombok.RequiredArgsConstructor;
@@ -73,6 +75,11 @@ public class KpiService {
     private static final double KG_PER_TON = 1000.0;
     private static final double CUBIC_METERS_PER_LITER = 0.001;
     private static final double CUBIC_METERS_PER_GALLON = 0.003785411784;
+    /**
+     * Standard natural-gas calorific value used only when the company has no
+     * heat value configured for a month. A warning is returned in that case.
+     */
+    private static final double DEFAULT_GAS_HEAT_VALUE = 10.0;
 
     private final ElectricMeterRepository electricMeterRepository;
     private final ElectricMeterEnergyReadingRepository electricReadingRepository;
@@ -81,6 +88,7 @@ public class KpiService {
     private final WaterReadingRepository waterReadingRepository;
     private final GasMeterRepository gasMeterRepository;
     private final GasReadingRepository gasReadingRepository;
+    private final UtilityCostRepository utilityCostRepository;
     private final ProductionRecordRepository productionRecordRepository;
     private final GroupNodeRepository groupNodeRepository;
     private final GroupMemberRepository groupMemberRepository;
@@ -156,6 +164,18 @@ public class KpiService {
         }
 
         Map<Integer, MonthlyValue> gas = newMonthMap();
+        Map<Integer, Double> gasHeatValues = new HashMap<>();
+        for (int m = 1; m <= 12; m++) {
+            UtilityCost cost = utilityCostRepository
+                    .findByCompany_IdAndTypeAndYearAndMonth(companyId, "gas", effectiveYear, m)
+                    .orElse(null);
+            Double heatValue = cost == null ? null : cost.getHeatValue();
+            gasHeatValues.put(m, heatValue != null && Double.isFinite(heatValue) && heatValue > 0
+                    ? heatValue
+                    : null);
+        }
+        List<String> gasWarnings = new ArrayList<>();
+        Set<Integer> gasMonthsWithoutHeat = new TreeSet<>();
         List<GasMeter> gasMeters = gasMeterRepository
                 .findAllByCompany_IdOrderByIdAsc(companyId).stream()
                 .filter(meter -> !Boolean.TRUE.equals(meter.getArchived()))
@@ -171,13 +191,28 @@ public class KpiService {
                     continue;
                 }
                 int m = reading.getRecordedOn().atZone(zone).getMonthValue();
-                gas.get(m).add(cubicMeters);
+                Double heatValue = gasHeatValues.get(m);
+                if (heatValue == null) {
+                    gasMonthsWithoutHeat.add(m);
+                    heatValue = DEFAULT_GAS_HEAT_VALUE;
+                }
+                gas.get(m).add(cubicMeters * heatValue);
             }
         }
-        if (gasMeters.isEmpty()) warnings.add("No active gas meters.");
+        if (gasMeters.isEmpty()) {
+            warnings.add("No active gas meters.");
+            gasWarnings.add("No active gas meters.");
+        }
         if (!unsupportedGasUnits.isEmpty()) {
-            warnings.add("Gas units not converted to m3 and excluded: "
-                    + String.join(", ", unsupportedGasUnits));
+            String message = "Gas units not converted to m3 and excluded: "
+                    + String.join(", ", unsupportedGasUnits);
+            warnings.add(message);
+            gasWarnings.add(message);
+        }
+        if (!gasMonthsWithoutHeat.isEmpty()) {
+            gasWarnings.add("Gas heat value is not set for month(s) "
+                    + String.join(", ", gasMonthsWithoutHeat.stream().map(String::valueOf).toList())
+                    + "; default 10 kWh/m3 used.");
         }
 
         Map<Integer, ProductionTotals> totalProduction = newMonthProductionMap();
@@ -209,6 +244,27 @@ public class KpiService {
         Map<KpiCode, Map<Integer, Double>> mainTargets =
                 targetService.effectiveTargets(companyId, effectiveYear);
 
+        // Gas targets saved before the change are m3/kg. Convert them with the
+        // same monthly heat value used for the actual, so target and actual
+        // remain comparable in kWh/kg. New rows already store kWh/kg.
+        Map<Integer, Double> gasTargets = mainTargets.get(KpiCode.GAS);
+        if (gasTargets != null) {
+            Map<Integer, String> gasTargetUnits =
+                    targetService.effectiveUnits(companyId, effectiveYear, KpiCode.GAS);
+            Map<Integer, Double> convertedGasTargets = new HashMap<>(gasTargets);
+            for (int m = 1; m <= 12; m++) {
+                Double target = convertedGasTargets.get(m);
+                if (target == null || !isLegacyGasTargetUnit(gasTargetUnits.get(m))) {
+                    continue;
+                }
+                Double heatValue = gasHeatValues.get(m);
+                convertedGasTargets.put(
+                        m,
+                        target * (heatValue == null ? DEFAULT_GAS_HEAT_VALUE : heatValue));
+            }
+            mainTargets.put(KpiCode.GAS, convertedGasTargets);
+        }
+
         KpiValueResponse waterKpi = buildValue(
                 effectiveYear, effectiveMonth,
                 KpiCode.WATER.name(), KpiCode.WATER.getDisplayName(),
@@ -223,7 +279,7 @@ public class KpiService {
                 KpiCode.GAS.getUnit(), KpiCode.GAS.getEnergyUnit(),
                 null, null, null, gasMeters.size(),
                 gas, totalProduction, mainTargets.get(KpiCode.GAS),
-                new ArrayList<>());
+                gasWarnings);
 
         KpiValueResponse electricityKpi = buildValue(
                 effectiveYear, effectiveMonth,
@@ -875,6 +931,15 @@ public class KpiService {
             case "mcf" -> value * 28.316846592;
             default -> null;
         };
+    }
+
+    /** A gas target stored before the kWh/kg switch. */
+    private boolean isLegacyGasTargetUnit(String unit) {
+        if (unit == null || unit.isBlank()) return true;
+        String normalized = unit.trim().toLowerCase(Locale.ROOT)
+                .replace("³", "3")
+                .replace(" ", "");
+        return "m3/kg".equals(normalized);
     }
 
     private String normalizeUnit(String unit) {
