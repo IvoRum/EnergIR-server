@@ -32,6 +32,8 @@ public class EnergyKpiResponse {
     private List<KpiValueResponse> electricityCategories;
     /** One row per assigned electric meter inside its client-defined category. */
     private List<KpiValueResponse> electricityMeters;
+    /** One row per client-defined gas KPI category. */
+    private List<KpiValueResponse> gasCategories;
 
     private List<String> warnings;
 }

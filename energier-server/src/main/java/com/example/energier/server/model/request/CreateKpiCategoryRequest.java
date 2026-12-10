@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
 
 import java.util.List;
 
-/** Create a client-defined KPI category and assign electric meters to it. */
+/** Create a client-defined electricity or gas KPI category. */
 @Data
 @Builder
 @AllArgsConstructor
@@ -18,7 +18,12 @@ public class CreateKpiCategoryRequest {
     private String code;
     /** Optional; defaults to kWh/kg. */
     private String unit;
+    /** ELECTRICITY (default) or GAS. */
+    private String kind;
+    /** Electric meters for an ELECTRICITY category. */
     private List<Integer> meterIds;
+    /** Gas meters for a GAS category. */
+    private List<Integer> gasMeterIds;
     /** Optional. Empty means total production. */
     private List<Integer> productionGroupIds;
 }

@@ -16,6 +16,9 @@ public class UpdateKpiCategoryRequest {
     private String name;
     private String unit;
     private Boolean archived;
+    /** Electric meters; used for ELECTRICITY categories. */
     private List<Integer> meterIds;
+    /** Gas meters; used for GAS categories. */
+    private List<Integer> gasMeterIds;
     private List<Integer> productionGroupIds;
 }

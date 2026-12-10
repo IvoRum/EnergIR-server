@@ -6,8 +6,9 @@ import lombok.*;
 import java.time.Instant;
 
 /**
- * A client-defined KPI category. Electric meters are assigned to it through
- * {@link KpiCategoryMeter}; production groups may be selected through
+ * A client-defined KPI category. Electric meters are assigned through
+ * {@link KpiCategoryMeter}, gas meters through {@link KpiCategoryGasMeter};
+ * production groups may be selected through
  * {@link KpiCategoryProductionGroup}. If no production groups are selected,
  * total production is used.
  */
@@ -49,7 +50,11 @@ public class KpiCategory {
     @Column(nullable = false)
     private Boolean archived;
 
-    /** ELECTRICITY or COMPRESSED_AIR. Null on legacy rows means ELECTRICITY. */
+    /** Soft delete: hidden from KPI but kept in the deleted tab for restore. */
+    @Column(name = "deleted")
+    private Boolean deleted;
+
+    /** ELECTRICITY, GAS or COMPRESSED_AIR. Null on legacy rows means ELECTRICITY. */
     @Column(name = "kind", length = 32)
     private String kind;
 

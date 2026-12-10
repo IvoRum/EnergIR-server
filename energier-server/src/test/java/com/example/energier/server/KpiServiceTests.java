@@ -8,6 +8,7 @@ import com.example.energier.server.persistence.ElectricMeterEnergyReading;
 import com.example.energier.server.persistence.GasMeter;
 import com.example.energier.server.persistence.GasReading;
 import com.example.energier.server.persistence.KpiCategory;
+import com.example.energier.server.persistence.KpiCategoryGasMeter;
 import com.example.energier.server.persistence.KpiCategoryMeter;
 import com.example.energier.server.persistence.KpiCategoryTarget;
 import com.example.energier.server.persistence.KpiTarget;
@@ -20,6 +21,7 @@ import com.example.energier.server.repository.ElectricMeterEnergyReadingReposito
 import com.example.energier.server.repository.ElectricMeterRepository;
 import com.example.energier.server.repository.GasMeterRepository;
 import com.example.energier.server.repository.GasReadingRepository;
+import com.example.energier.server.repository.KpiCategoryGasMeterRepository;
 import com.example.energier.server.repository.KpiCategoryMeterRepository;
 import com.example.energier.server.repository.KpiCategoryRepository;
 import com.example.energier.server.repository.KpiCategoryTargetRepository;
@@ -63,6 +65,8 @@ class KpiServiceTests {
     private KpiCategoryRepository kpiCategoryRepository;
     @Autowired
     private KpiCategoryMeterRepository kpiCategoryMeterRepository;
+    @Autowired
+    private KpiCategoryGasMeterRepository kpiCategoryGasMeterRepository;
     @Autowired
     private KpiCategoryTargetRepository kpiCategoryTargetRepository;
     @Autowired
@@ -290,6 +294,24 @@ class KpiServiceTests {
                 .updatedBy("test")
                 .build());
 
+        KpiCategory gasCategory = kpiCategoryRepository.save(KpiCategory.builder()
+                .company(company)
+                .code("gas-boiler")
+                .name("Gas boiler")
+                .unit("kWh/kg")
+                .kind("GAS")
+                .archived(false)
+                .deleted(false)
+                .compressorKpiEnabled(false)
+                .createdOn(now)
+                .updatedOn(now)
+                .build());
+        kpiCategoryGasMeterRepository.save(KpiCategoryGasMeter.builder()
+                .category(gasCategory)
+                .gasMeter(meter)
+                .createdOn(now)
+                .build());
+
         EnergyKpiResponse response = kpiService.getEnergyKpis(company.getId(), 2025, 2);
         KpiValueResponse gas = response.getGas();
 
@@ -306,5 +328,13 @@ class KpiServiceTests {
         assertEquals(0.85, gas.getYtd().getActual(), 0.000001);
         assertEquals(0.55, gas.getYtd().getTarget(), 0.000001);
         assertEquals("OVER_TARGET", gas.getYtd().getStatus());
+
+        assertEquals(1, response.getGasCategories().size());
+        KpiValueResponse gasCategoryRow = response.getGasCategories().get(0);
+        assertEquals("Gas boiler", gasCategoryRow.getName());
+        assertEquals("kWh/kg", gasCategoryRow.getUnit());
+        assertEquals(500.0, gasCategoryRow.getMonth().getEnergy(), 0.0001);
+        assertEquals(0.5, gasCategoryRow.getMonth().getActual(), 0.000001);
+        assertEquals(0.85, gasCategoryRow.getYtd().getActual(), 0.000001);
     }
 }
