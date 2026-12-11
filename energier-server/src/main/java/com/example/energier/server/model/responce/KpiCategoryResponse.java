@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.time.Instant;
 import java.util.List;
 
-/** Client-defined KPI category with its meter and production-group assignments. */
+/** Client-defined KPI category with its electric/gas meter and production-group assignments. */
 @Data
 @Builder
 @AllArgsConstructor
@@ -20,9 +20,14 @@ public class KpiCategoryResponse {
     private String unit;
     private String kind;
     private boolean archived;
+    private boolean deleted;
     private boolean compressorKpiEnabled;
+    /** Electric meters (ELECTRICITY categories). */
     private List<Integer> meterIds;
     private List<String> meterNames;
+    /** Gas meters (GAS categories). */
+    private List<Integer> gasMeterIds;
+    private List<String> gasMeterNames;
     private List<Integer> productionGroupIds;
     private List<String> productionGroupNames;
     private List<Integer> compressorIds;

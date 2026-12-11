@@ -29,9 +29,11 @@ public class KpiCategoryController {
     private final CompanyService companyService;
 
     @GetMapping
-    public ResponseEntity<List<KpiCategoryResponse>> getAll(Authentication authentication) {
+    public ResponseEntity<List<KpiCategoryResponse>> getAll(
+            Authentication authentication,
+            @RequestParam(name = "kind", required = false) String kind) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
-        return ResponseEntity.ok(categoryService.getAll(companyId));
+        return ResponseEntity.ok(categoryService.getAll(companyId, kind));
     }
 
     @PostMapping
@@ -61,12 +63,31 @@ public class KpiCategoryController {
     }
 
     /** Archive a category; its targets and history are kept. */
-    @DeleteMapping("/{id}")
+    @PutMapping("/{id}/archive")
     public ResponseEntity<Void> archive(
             Authentication authentication,
             @PathVariable Long id) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         categoryService.archive(companyId, id);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Soft delete a category; it remains visible in the deleted tab. */
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(
+            Authentication authentication,
+            @PathVariable Long id) {
+        Integer companyId = companyService.requireCompanyId(authentication.getName());
+        categoryService.delete(companyId, id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/{id}/restore")
+    public ResponseEntity<Void> restore(
+            Authentication authentication,
+            @PathVariable Long id) {
+        Integer companyId = companyService.requireCompanyId(authentication.getName());
+        categoryService.restore(companyId, id);
         return ResponseEntity.noContent().build();
     }
 

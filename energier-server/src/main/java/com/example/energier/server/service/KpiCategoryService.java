@@ -4,14 +4,18 @@ import com.example.energier.server.model.request.CreateKpiCategoryRequest;
 import com.example.energier.server.model.request.UpdateKpiCategoryRequest;
 import com.example.energier.server.model.responce.KpiCategoryResponse;
 import com.example.energier.server.persistence.ElectricMeter;
+import com.example.energier.server.persistence.GasMeter;
 import com.example.energier.server.persistence.KpiCategory;
 import com.example.energier.server.persistence.KpiCategoryCompressor;
+import com.example.energier.server.persistence.KpiCategoryGasMeter;
 import com.example.energier.server.persistence.KpiCategoryMeter;
 import com.example.energier.server.persistence.KpiCategoryProductionGroup;
 import com.example.energier.server.persistence.ProductGroup;
 import com.example.energier.server.repository.CompanyRepository;
 import com.example.energier.server.repository.ElectricMeterRepository;
+import com.example.energier.server.repository.GasMeterRepository;
 import com.example.energier.server.repository.KpiCategoryCompressorRepository;
+import com.example.energier.server.repository.KpiCategoryGasMeterRepository;
 import com.example.energier.server.repository.KpiCategoryMeterRepository;
 import com.example.energier.server.repository.KpiCategoryProductionGroupRepository;
 import com.example.energier.server.repository.KpiCategoryRepository;
@@ -34,8 +38,8 @@ import java.util.stream.Collectors;
 
 /**
  * Client-defined KPI categories. Categories are stored in the database, not in
- * an enum; clients choose the electric meters that belong to each category and
- * optionally the production groups used as the denominator.
+ * an enum; clients choose the electric or gas meters that belong to each
+ * category and optionally the production groups used as the denominator.
  */
 @Service
 @Transactional
@@ -44,16 +48,29 @@ public class KpiCategoryService {
 
     private final KpiCategoryRepository categoryRepository;
     private final KpiCategoryMeterRepository categoryMeterRepository;
+    private final KpiCategoryGasMeterRepository categoryGasMeterRepository;
     private final KpiCategoryProductionGroupRepository categoryProductionGroupRepository;
     private final KpiCategoryCompressorRepository categoryCompressorRepository;
     private final ElectricMeterRepository electricMeterRepository;
+    private final GasMeterRepository gasMeterRepository;
     private final ProductGroupRepository productGroupRepository;
     private final CompanyRepository companyRepository;
 
     @Transactional(readOnly = true)
     public List<KpiCategoryResponse> getAll(Integer companyId) {
+        return getAll(companyId, "ELECTRICITY");
+    }
+
+    /**
+     * Categories for one workspace, including archived and soft-deleted rows.
+     * The KPI itself only consumes active rows; the management page uses the
+     * full list to show its Active, Archived and Deleted tabs.
+     */
+    @Transactional(readOnly = true)
+    public List<KpiCategoryResponse> getAll(Integer companyId, String kind) {
+        String requestedKind = normalizeKind(kind);
         return categoryRepository.findAllByCompany_IdOrderByIdAsc(companyId).stream()
-                .filter(this::isElectricity)
+                .filter(category -> requestedKind.equals(kind(category)))
                 .map(category -> toResponse(companyId, category))
                 .toList();
     }
@@ -68,6 +85,7 @@ public class KpiCategoryService {
         String name = requireText(request.getName(), "Category name");
         String code = uniqueCode(companyId, defaultIfBlank(request.getCode(), slugify(name)), null);
         String unit = defaultIfBlank(request.getUnit(), "kWh/kg");
+        String kind = normalizeKind(request.getKind());
 
         KpiCategory category = KpiCategory.builder()
                 .company(companyRepository.findById(companyId)
@@ -77,7 +95,8 @@ public class KpiCategoryService {
                 .name(name)
                 .unit(unit)
                 .archived(false)
-                .kind("ELECTRICITY")
+                .deleted(false)
+                .kind(kind)
                 .compressorKpiEnabled(false)
                 .createdBy(username)
                 .createdOn(Instant.now())
@@ -85,7 +104,11 @@ public class KpiCategoryService {
                 .build();
         category = categoryRepository.save(category);
 
-        replaceMeters(companyId, category, request.getMeterIds());
+        if ("GAS".equals(kind)) {
+            replaceGasMeters(companyId, category, request.getGasMeterIds());
+        } else {
+            replaceMeters(companyId, category, request.getMeterIds());
+        }
         replaceProductionGroups(companyId, category, request.getProductionGroupIds());
         return toResponse(companyId, category);
     }
@@ -102,11 +125,18 @@ public class KpiCategoryService {
         }
         if (request.getArchived() != null) {
             category.setArchived(request.getArchived());
+            if (request.getArchived()) {
+                category.setDeleted(false);
+            }
         }
         category.setUpdatedOn(Instant.now());
         category = categoryRepository.save(category);
 
-        if (request.getMeterIds() != null) {
+        if ("GAS".equals(kind(category))) {
+            if (request.getGasMeterIds() != null) {
+                replaceGasMeters(companyId, category, request.getGasMeterIds());
+            }
+        } else if (request.getMeterIds() != null) {
             replaceMeters(companyId, category, request.getMeterIds());
         }
         if (request.getProductionGroupIds() != null) {
@@ -118,6 +148,24 @@ public class KpiCategoryService {
     public void archive(Integer companyId, Long id) {
         KpiCategory category = findCategory(companyId, id);
         category.setArchived(true);
+        category.setDeleted(false);
+        category.setUpdatedOn(Instant.now());
+        categoryRepository.save(category);
+    }
+
+    /** Soft delete: keeps the category, its assignments and targets for restore. */
+    public void delete(Integer companyId, Long id) {
+        KpiCategory category = findCategory(companyId, id);
+        category.setDeleted(true);
+        category.setArchived(false);
+        category.setUpdatedOn(Instant.now());
+        categoryRepository.save(category);
+    }
+
+    public void restore(Integer companyId, Long id) {
+        KpiCategory category = findCategory(companyId, id);
+        category.setDeleted(false);
+        category.setArchived(false);
         category.setUpdatedOn(Instant.now());
         categoryRepository.save(category);
     }
@@ -163,6 +211,31 @@ public class KpiCategoryService {
         categoryMeterRepository.saveAll(rows);
     }
 
+    private void replaceGasMeters(Integer companyId, KpiCategory category, List<Integer> meterIds) {
+        categoryGasMeterRepository.deleteAllByCategory_Id(category.getId());
+        if (meterIds == null || meterIds.isEmpty()) {
+            return;
+        }
+        Map<Integer, GasMeter> byId = gasMeterRepository
+                .findAllByCompany_IdOrderByIdAsc(companyId).stream()
+                .collect(Collectors.toMap(GasMeter::getId, Function.identity()));
+        List<KpiCategoryGasMeter> rows = new ArrayList<>();
+        Instant now = Instant.now();
+        for (Integer meterId : new LinkedHashSet<>(meterIds)) {
+            GasMeter meter = byId.get(meterId);
+            if (meter == null) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST, "Gas meter " + meterId + " not found");
+            }
+            rows.add(KpiCategoryGasMeter.builder()
+                    .category(category)
+                    .gasMeter(meter)
+                    .createdOn(now)
+                    .build());
+        }
+        categoryGasMeterRepository.saveAll(rows);
+    }
+
     private void replaceProductionGroups(
             Integer companyId, KpiCategory category, List<Integer> productionGroupIds) {
         categoryProductionGroupRepository.deleteAllByCategory_Id(category.getId());
@@ -192,6 +265,8 @@ public class KpiCategoryService {
     private KpiCategoryResponse toResponse(Integer companyId, KpiCategory category) {
         List<KpiCategoryMeter> meterRows =
                 categoryMeterRepository.findAllByCategory_IdOrderByIdAsc(category.getId());
+        List<KpiCategoryGasMeter> gasMeterRows =
+                categoryGasMeterRepository.findAllByCategory_IdOrderByIdAsc(category.getId());
         List<KpiCategoryProductionGroup> groupRows =
                 categoryProductionGroupRepository.findAllByCategory_IdOrderByIdAsc(category.getId());
         List<KpiCategoryCompressor> compressorRows =
@@ -204,9 +279,12 @@ public class KpiCategoryService {
                 .unit(category.getUnit())
                 .kind(kind(category))
                 .archived(Boolean.TRUE.equals(category.getArchived()))
+                .deleted(Boolean.TRUE.equals(category.getDeleted()))
                 .compressorKpiEnabled(Boolean.TRUE.equals(category.getCompressorKpiEnabled()))
                 .meterIds(meterRows.stream().map(row -> row.getMeter().getId()).toList())
                 .meterNames(meterRows.stream().map(row -> row.getMeter().getName()).toList())
+                .gasMeterIds(gasMeterRows.stream().map(row -> row.getGasMeter().getId()).toList())
+                .gasMeterNames(gasMeterRows.stream().map(row -> row.getGasMeter().getName()).toList())
                 .productionGroupIds(groupRows.stream().map(row -> row.getProductGroup().getId()).toList())
                 .productionGroupNames(groupRows.stream().map(row -> row.getProductGroup().getName()).toList())
                 .compressorIds(compressorRows.stream().map(row -> row.getCompressor().getId()).toList())
@@ -220,8 +298,18 @@ public class KpiCategoryService {
                 .build();
     }
 
-    private boolean isElectricity(KpiCategory category) {
-        return category.getKind() == null || "ELECTRICITY".equalsIgnoreCase(category.getKind());
+    private String normalizeKind(String value) {
+        if (value == null || value.isBlank()) {
+            return "ELECTRICITY";
+        }
+        String normalized = value.trim().toUpperCase(Locale.ROOT);
+        if ("ELECTRICITY".equals(normalized)
+                || "GAS".equals(normalized)
+                || "COMPRESSED_AIR".equals(normalized)) {
+            return normalized;
+        }
+        throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST, "Unsupported KPI category kind: " + value);
     }
 
     private String kind(KpiCategory category) {

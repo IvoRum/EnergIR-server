@@ -11,7 +11,11 @@ import java.util.Locale;
 public enum KpiCode {
 
     WATER("Water", "m3/kg", 0.0047),
-    GAS("Gas", "m3/kg", 0.05621135469364811),
+    /**
+     * Gas is compared as energy, not volume. The default target is the old
+     * 0.05621135469364811 m3/kg target converted with 10 kWh/m3.
+     */
+    GAS("Gas", "kWh/kg", 0.5621135469364811),
     ELECTRICITY("Electricity", "kWh/kg", 0.24),
     /** Electricity per m3 of compressed air; no default target. */
     COMPRESSED_AIR("Compressed air", "kWh/m3", 0);
@@ -43,7 +47,7 @@ public enum KpiCode {
     }
 
     public String getEnergyUnit() {
-        return this == WATER || this == GAS ? "m3" : "kWh";
+        return this == WATER ? "m3" : "kWh";
     }
 
     public static KpiCode from(String value) {
