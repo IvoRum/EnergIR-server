@@ -58,6 +58,14 @@ public class KpiCategory {
     @Column(name = "kind", length = 32)
     private String kind;
 
+    /** GAS only: METERS (also legacy null), GROUPS or COEFFICIENT. */
+    @Column(name = "gas_source", length = 32)
+    private String gasSource;
+
+    /** COEFFICIENT mode: multiply the single selected reference meter by this value. */
+    @Column(name = "gas_coefficient")
+    private Double gasCoefficient;
+
     /** Shows this category's air KPI in the Compressors workspace. */
     @Column(name = "compressor_kpi_enabled")
     private Boolean compressorKpiEnabled;

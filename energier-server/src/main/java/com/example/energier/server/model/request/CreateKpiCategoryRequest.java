@@ -24,6 +24,9 @@ public class CreateKpiCategoryRequest {
     private List<Integer> meterIds;
     /** Gas meters for a GAS category. */
     private List<Integer> gasMeterIds;
+    private String gasSource;
+    private Double gasCoefficient;
+    private List<Integer> gasGroupIds;
     /** Optional. Empty means total production. */
     private List<Integer> productionGroupIds;
 }

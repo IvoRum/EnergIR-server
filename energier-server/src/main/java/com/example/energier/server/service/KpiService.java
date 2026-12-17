@@ -16,6 +16,7 @@ import com.example.energier.server.persistence.GroupModule;
 import com.example.energier.server.persistence.GroupNode;
 import com.example.energier.server.persistence.KpiCategory;
 import com.example.energier.server.persistence.KpiCategoryGasMeter;
+import com.example.energier.server.persistence.KpiCategoryGasGroup;
 import com.example.energier.server.persistence.KpiCategoryMeter;
 import com.example.energier.server.persistence.KpiCategoryProductionGroup;
 import com.example.energier.server.persistence.ProductionRecord;
@@ -29,6 +30,7 @@ import com.example.energier.server.repository.GasReadingRepository;
 import com.example.energier.server.repository.GroupMemberRepository;
 import com.example.energier.server.repository.GroupNodeRepository;
 import com.example.energier.server.repository.KpiCategoryGasMeterRepository;
+import com.example.energier.server.repository.KpiCategoryGasGroupRepository;
 import com.example.energier.server.repository.KpiCategoryMeterRepository;
 import com.example.energier.server.repository.KpiCategoryProductionGroupRepository;
 import com.example.energier.server.repository.KpiCategoryRepository;
@@ -97,6 +99,7 @@ public class KpiService {
     private final KpiCategoryRepository kpiCategoryRepository;
     private final KpiCategoryMeterRepository kpiCategoryMeterRepository;
     private final KpiCategoryGasMeterRepository kpiCategoryGasMeterRepository;
+    private final KpiCategoryGasGroupRepository kpiCategoryGasGroupRepository;
     private final KpiCategoryProductionGroupRepository kpiCategoryProductionGroupRepository;
     private final KpiTargetService targetService;
     private final KpiCategoryTargetService categoryTargetService;
@@ -336,6 +339,35 @@ public class KpiService {
             }
         }
 
+        Map<Long, List<GroupNode>> gasGroupsByCategory = new HashMap<>();
+        for (KpiCategoryGasGroup row : kpiCategoryGasGroupRepository.findAllByCategory_Company_Id(companyId)) {
+            if (!Boolean.TRUE.equals(row.getGasGroup().getArchived())) {
+                gasGroupsByCategory.computeIfAbsent(row.getCategory().getId(), id -> new ArrayList<>())
+                        .add(row.getGasGroup());
+            }
+        }
+        Map<Integer, Set<Integer>> gasMembersByGroup = new HashMap<>();
+        Set<Integer> explicitlyGroupedGasMeters = new HashSet<>();
+        for (GroupMember member : groupMemberRepository
+                .findAllByGroup_Company_IdAndGroup_Module(companyId, GroupModule.GAS)) {
+            gasMembersByGroup.computeIfAbsent(member.getGroup().getId(), id -> new LinkedHashSet<>())
+                    .add(member.getMemberId());
+            explicitlyGroupedGasMeters.add(member.getMemberId());
+        }
+        // Same direct-member/legacy fallback rule as the Gas workspace. Child
+        // groups are not rolled up, and each group's own coefficient is applied once.
+        for (GroupNode group : groupNodeRepository
+                .findAllByCompany_IdAndModuleOrderByIdAsc(companyId, GroupModule.GAS)) {
+            Set<Integer> members = gasMembersByGroup.computeIfAbsent(group.getId(), id -> new LinkedHashSet<>());
+            for (GasMeter meter : gasMeters) {
+                if (!explicitlyGroupedGasMeters.contains(meter.getId()) && meter.getGroup() != null
+                        && meter.getGroup().getName() != null && group.getName() != null
+                        && meter.getGroup().getName().trim().equals(group.getName().trim())) {
+                    members.add(meter.getId());
+                }
+            }
+        }
+
         Map<Long, Set<Integer>> productionGroupsByCategory = new HashMap<>();
         Map<Long, Set<Integer>> categoryProductionProductIds = new HashMap<>();
 
@@ -422,7 +454,9 @@ public class KpiService {
         List<KpiValueResponse> gasCategoryRows = new ArrayList<>();
         for (KpiCategory category : gasCategoryDefinitions) {
             List<GasMeter> meters = gasMetersByCategory.getOrDefault(category.getId(), List.of());
-            Map<Integer, MonthlyValue> categoryEnergy = energyForGasMeters(meters, gasEnergyByMeter);
+            GasCategoryEnergy source = gasCategoryEnergy(category, meters,
+                    gasGroupsByCategory.getOrDefault(category.getId(), List.of()),
+                    gasMembersByGroup, activeGasMetersById, gasEnergyByMeter);
             Set<Integer> groupIds = productionGroupsByCategory.get(category.getId());
             Set<Integer> productIds = groupIds == null
                     ? null
@@ -434,16 +468,14 @@ public class KpiService {
             Map<Integer, Double> categoryTargets =
                     categoryTargetService.effectiveTargets(category.getId(), effectiveYear);
 
-            List<String> categoryWarnings = new ArrayList<>();
-            if (meters.isEmpty()) {
-                categoryWarnings.add("No gas meters are assigned to this category.");
-            }
+            List<String> categoryWarnings = new ArrayList<>(source.warnings());
+            categoryWarnings.addAll(gasWarnings);
             gasCategoryRows.add(buildValue(
                     effectiveYear, effectiveMonth,
                     category.getCode(), category.getName(),
                     category.getUnit(), "kWh",
-                    category.getId(), null, null, meters.size(),
-                    categoryEnergy, categoryProduction, categoryTargets,
+                    category.getId(), null, null, source.meterCount(),
+                    source.energy(), categoryProduction, categoryTargets,
                     categoryWarnings));
         }
 
@@ -877,6 +909,49 @@ public class KpiService {
             }
         }
         return result;
+    }
+
+    private record GasCategoryEnergy(Map<Integer, MonthlyValue> energy, int meterCount, List<String> warnings) {}
+
+    private GasCategoryEnergy gasCategoryEnergy(
+            KpiCategory category, List<GasMeter> meters, List<GroupNode> groups,
+            Map<Integer, Set<Integer>> membersByGroup, Map<Integer, GasMeter> activeMeters,
+            Map<Integer, Map<Integer, MonthlyValue>> energyByMeter) {
+        String source = category.getGasSource() == null ? "METERS" : category.getGasSource();
+        List<String> warnings = new ArrayList<>();
+        if ("GROUPS".equals(source)) {
+            Map<Integer, MonthlyValue> result = newMonthMap();
+            Set<Integer> meterIds = new HashSet<>();
+            if (groups.isEmpty()) warnings.add("No active gas groups are assigned to this category.");
+            for (GroupNode group : groups) {
+                List<GasMeter> members = membersByGroup.getOrDefault(group.getId(), Set.of()).stream()
+                        .filter(activeMeters::containsKey).map(activeMeters::get).toList();
+                members.forEach(meter -> meterIds.add(meter.getId()));
+                double coefficient = group.getGasCoefficient() == null ? 1 : group.getGasCoefficient();
+                if (!Double.isFinite(coefficient) || coefficient <= 0) {
+                    warnings.add("Invalid coefficient for gas group " + group.getName() + "; excluded.");
+                    continue;
+                }
+                Map<Integer, MonthlyValue> groupEnergy = energyForGasMeters(members, energyByMeter);
+                for (int m = 1; m <= 12; m++) {
+                    result.get(m).add(groupEnergy.get(m).value * coefficient, groupEnergy.get(m).hasData);
+                }
+            }
+            if (meterIds.isEmpty()) warnings.add("The selected gas groups have no active meters.");
+            return new GasCategoryEnergy(result, meterIds.size(), warnings);
+        }
+        if ("COEFFICIENT".equals(source)) {
+            Double coefficient = category.getGasCoefficient();
+            if (meters.size() != 1 || coefficient == null || !Double.isFinite(coefficient) || coefficient <= 0) {
+                warnings.add("A positive coefficient and one active reference gas meter are required.");
+                return new GasCategoryEnergy(newMonthMap(), meters.size(), warnings);
+            }
+            Map<Integer, MonthlyValue> result = energyForGasMeters(meters, energyByMeter);
+            for (MonthlyValue value : result.values()) value.value *= coefficient;
+            return new GasCategoryEnergy(result, 1, warnings);
+        }
+        if (meters.isEmpty()) warnings.add("No gas meters are assigned to this category.");
+        return new GasCategoryEnergy(energyForGasMeters(meters, energyByMeter), meters.size(), warnings);
     }
 
     private boolean isElectricCategory(KpiCategory category) {
