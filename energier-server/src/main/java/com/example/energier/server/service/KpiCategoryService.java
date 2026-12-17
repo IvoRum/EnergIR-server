@@ -5,6 +5,9 @@ import com.example.energier.server.model.request.UpdateKpiCategoryRequest;
 import com.example.energier.server.model.responce.KpiCategoryResponse;
 import com.example.energier.server.persistence.ElectricMeter;
 import com.example.energier.server.persistence.GasMeter;
+import com.example.energier.server.persistence.GroupModule;
+import com.example.energier.server.persistence.GroupNode;
+import com.example.energier.server.persistence.KpiCategoryGasGroup;
 import com.example.energier.server.persistence.KpiCategory;
 import com.example.energier.server.persistence.KpiCategoryCompressor;
 import com.example.energier.server.persistence.KpiCategoryGasMeter;
@@ -14,6 +17,8 @@ import com.example.energier.server.persistence.ProductGroup;
 import com.example.energier.server.repository.CompanyRepository;
 import com.example.energier.server.repository.ElectricMeterRepository;
 import com.example.energier.server.repository.GasMeterRepository;
+import com.example.energier.server.repository.GroupNodeRepository;
+import com.example.energier.server.repository.KpiCategoryGasGroupRepository;
 import com.example.energier.server.repository.KpiCategoryCompressorRepository;
 import com.example.energier.server.repository.KpiCategoryGasMeterRepository;
 import com.example.energier.server.repository.KpiCategoryMeterRepository;
@@ -53,6 +58,8 @@ public class KpiCategoryService {
     private final KpiCategoryCompressorRepository categoryCompressorRepository;
     private final ElectricMeterRepository electricMeterRepository;
     private final GasMeterRepository gasMeterRepository;
+    private final GroupNodeRepository groupNodeRepository;
+    private final KpiCategoryGasGroupRepository categoryGasGroupRepository;
     private final ProductGroupRepository productGroupRepository;
     private final CompanyRepository companyRepository;
 
@@ -105,7 +112,8 @@ public class KpiCategoryService {
         category = categoryRepository.save(category);
 
         if ("GAS".equals(kind)) {
-            replaceGasMeters(companyId, category, request.getGasMeterIds());
+            configureGasSource(companyId, category, request.getGasSource(), request.getGasCoefficient(),
+                    request.getGasMeterIds(), request.getGasGroupIds());
         } else {
             replaceMeters(companyId, category, request.getMeterIds());
         }
@@ -133,8 +141,10 @@ public class KpiCategoryService {
         category = categoryRepository.save(category);
 
         if ("GAS".equals(kind(category))) {
-            if (request.getGasMeterIds() != null) {
-                replaceGasMeters(companyId, category, request.getGasMeterIds());
+            if (request.getGasSource() != null || request.getGasCoefficient() != null
+                    || request.getGasMeterIds() != null || request.getGasGroupIds() != null) {
+                configureGasSource(companyId, category, request.getGasSource(), request.getGasCoefficient(),
+                        request.getGasMeterIds(), request.getGasGroupIds());
             }
         } else if (request.getMeterIds() != null) {
             replaceMeters(companyId, category, request.getMeterIds());
@@ -211,8 +221,62 @@ public class KpiCategoryService {
         categoryMeterRepository.saveAll(rows);
     }
 
+    private void configureGasSource(Integer companyId, KpiCategory category, String requestedSource,
+                                    Double requestedCoefficient, List<Integer> meterIds, List<Integer> groupIds) {
+        String source = requestedSource == null ? gasSource(category)
+                : requestedSource.trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("METERS", "GROUPS", "COEFFICIENT").contains(source)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported gas source: " + source);
+        }
+        List<Integer> selectedMeters = meterIds != null ? meterIds : categoryGasMeterRepository
+                .findAllByCategory_IdOrderByIdAsc(category.getId()).stream()
+                .map(row -> row.getGasMeter().getId()).toList();
+        List<Integer> selectedGroups = groupIds != null ? groupIds : categoryGasGroupRepository
+                .findAllByCategory_IdOrderByIdAsc(category.getId()).stream()
+                .map(row -> row.getGasGroup().getId()).toList();
+        double coefficient = requestedCoefficient != null ? requestedCoefficient
+                : category.getGasCoefficient() == null ? 1.0 : category.getGasCoefficient();
+        if ("COEFFICIENT".equals(source)) {
+            if (!Double.isFinite(coefficient) || coefficient <= 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Gas coefficient must be finite and positive");
+            }
+            if (new LinkedHashSet<>(selectedMeters).size() != 1) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select exactly one reference gas meter");
+            }
+        }
+        if ("GROUPS".equals(source) && selectedGroups.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select at least one gas group");
+        }
+        category.setGasSource(source);
+        category.setGasCoefficient("COEFFICIENT".equals(source) ? coefficient : null);
+        replaceGasMeters(companyId, category, "GROUPS".equals(source) ? List.of() : selectedMeters);
+        replaceGasGroups(companyId, category, "GROUPS".equals(source) ? selectedGroups : List.of());
+    }
+
+    private String gasSource(KpiCategory category) {
+        return category.getGasSource() == null ? "METERS" : category.getGasSource();
+    }
+
+    private void replaceGasGroups(Integer companyId, KpiCategory category, List<Integer> groupIds) {
+        Map<Integer, GroupNode> byId = groupNodeRepository
+                .findAllByCompany_IdAndModuleOrderByIdAsc(companyId, GroupModule.GAS).stream()
+                .collect(Collectors.toMap(GroupNode::getId, Function.identity()));
+        List<KpiCategoryGasGroup> rows = new ArrayList<>();
+        for (Integer groupId : new LinkedHashSet<>(groupIds)) {
+            GroupNode group = byId.get(groupId);
+            if (group == null || Boolean.TRUE.equals(group.getArchived())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Active gas group " + groupId + " not found");
+            }
+            rows.add(KpiCategoryGasGroup.builder().category(category).gasGroup(group).createdOn(Instant.now()).build());
+        }
+        categoryGasGroupRepository.deleteAllByCategory_Id(category.getId());
+        categoryGasGroupRepository.flush();
+        categoryGasGroupRepository.saveAll(rows);
+    }
+
     private void replaceGasMeters(Integer companyId, KpiCategory category, List<Integer> meterIds) {
         categoryGasMeterRepository.deleteAllByCategory_Id(category.getId());
+        categoryGasMeterRepository.flush();
         if (meterIds == null || meterIds.isEmpty()) {
             return;
         }
@@ -239,6 +303,8 @@ public class KpiCategoryService {
     private void replaceProductionGroups(
             Integer companyId, KpiCategory category, List<Integer> productionGroupIds) {
         categoryProductionGroupRepository.deleteAllByCategory_Id(category.getId());
+        // Delete old assignments before reinserting the same unique pair on edit.
+        categoryProductionGroupRepository.flush();
         if (productionGroupIds == null || productionGroupIds.isEmpty()) {
             return;
         }
@@ -267,6 +333,8 @@ public class KpiCategoryService {
                 categoryMeterRepository.findAllByCategory_IdOrderByIdAsc(category.getId());
         List<KpiCategoryGasMeter> gasMeterRows =
                 categoryGasMeterRepository.findAllByCategory_IdOrderByIdAsc(category.getId());
+        List<KpiCategoryGasGroup> gasGroupRows =
+                categoryGasGroupRepository.findAllByCategory_IdOrderByIdAsc(category.getId());
         List<KpiCategoryProductionGroup> groupRows =
                 categoryProductionGroupRepository.findAllByCategory_IdOrderByIdAsc(category.getId());
         List<KpiCategoryCompressor> compressorRows =
@@ -285,6 +353,10 @@ public class KpiCategoryService {
                 .meterNames(meterRows.stream().map(row -> row.getMeter().getName()).toList())
                 .gasMeterIds(gasMeterRows.stream().map(row -> row.getGasMeter().getId()).toList())
                 .gasMeterNames(gasMeterRows.stream().map(row -> row.getGasMeter().getName()).toList())
+                .gasSource(gasSource(category))
+                .gasCoefficient(category.getGasCoefficient())
+                .gasGroupIds(gasGroupRows.stream().map(row -> row.getGasGroup().getId()).toList())
+                .gasGroupNames(gasGroupRows.stream().map(row -> row.getGasGroup().getName()).toList())
                 .productionGroupIds(groupRows.stream().map(row -> row.getProductGroup().getId()).toList())
                 .productionGroupNames(groupRows.stream().map(row -> row.getProductGroup().getName()).toList())
                 .compressorIds(compressorRows.stream().map(row -> row.getCompressor().getId()).toList())

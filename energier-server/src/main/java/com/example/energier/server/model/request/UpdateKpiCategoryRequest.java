@@ -20,5 +20,8 @@ public class UpdateKpiCategoryRequest {
     private List<Integer> meterIds;
     /** Gas meters; used for GAS categories. */
     private List<Integer> gasMeterIds;
+    private String gasSource;
+    private Double gasCoefficient;
+    private List<Integer> gasGroupIds;
     private List<Integer> productionGroupIds;
 }

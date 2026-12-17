@@ -28,6 +28,10 @@ public class KpiCategoryResponse {
     /** Gas meters (GAS categories). */
     private List<Integer> gasMeterIds;
     private List<String> gasMeterNames;
+    private String gasSource;
+    private Double gasCoefficient;
+    private List<Integer> gasGroupIds;
+    private List<String> gasGroupNames;
     private List<Integer> productionGroupIds;
     private List<String> productionGroupNames;
     private List<Integer> compressorIds;
