@@ -21,6 +21,10 @@ public interface ElectricMeterRepository extends JpaRepository<ElectricMeter, In
 
     Optional<ElectricMeter> findByIdAndCompany_Id(Integer id, Integer companyId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from ElectricMeter m where m.id = :id and m.company.id = :companyId")
+    Optional<ElectricMeter> findScopedForUpdate(@Param("id") Integer id, @Param("companyId") Integer companyId);
+
     Optional<ElectricMeter> findByCompany_IdAndEdgeIdAndEdgeMeterId(
             Integer companyId, String edgeId, Integer edgeMeterId);
 
