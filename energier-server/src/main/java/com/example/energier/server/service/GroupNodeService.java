@@ -288,6 +288,8 @@ public class GroupNodeService {
                 .name(node.getName())
                 .description(node.getDescription())
                 .color(node.getColor())
+                .energyCalculationEnabled(node.getModule() == GroupModule.ELECTRIC
+                        && Boolean.TRUE.equals(node.getEnergyCalculationEnabled()))
                 .gasCoefficient(node.getModule() == GroupModule.GAS
                         ? gasCoefficient(GroupModule.GAS, node.getGasCoefficient()) : null)
                 .parentId(node.getParent() != null ? node.getParent().getId() : null)

@@ -50,6 +50,13 @@ public class GroupNode {
     @Column(name = "gas_coefficient")
     private Double gasCoefficient;
 
+    /** ELECTRIC only; opt-in, never inferred from group names or memberships. */
+    @Column(name = "energy_calculation_enabled")
+    private Boolean energyCalculationEnabled;
+
+    @Column(name = "energy_calculation_json", length = 16000)
+    private String energyCalculationJson;
+
     /** Parent group; null for a root group. */
     @ManyToOne(optional = true)
     @JoinColumn(name = "parent_id")
