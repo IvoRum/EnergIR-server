@@ -35,16 +35,22 @@ cannot be included twice. Ordinary group edits preserve the formula.
   unlabelled legacy values are not assumed to be energy. Instantaneous power is
   never multiplied into daily energy without an integration time series.
 - All terms use one range/time zone and a repeatable-read database snapshot.
-- Every selected source needs valid data on every day in that range. Otherwise
-  status is `INCOMPLETE`, total is null and component coverage remains visible.
-  Recorded zero is valid. Negative final results are retained and flagged in UI.
+- If every selected source has values and the range contains at least one day
+  with all sources available, the response always exposes the component sum as
+  `totalKwh`, including negative results. When some days are missing the status
+  is `INCOMPLETE` with partial total and coverage warning; missing days are never
+  counted as zero. If no day is complete, or a whole source is unavailable, total
+  is null. Recorded zero is valid and negative results are retained.
 - Missing/deleted/archived sources, nonfinite data and electric counter resets
   invalidate the result. A stored formula can still be disabled after a source
   disappears; it does not trap the group in correction mode.
 - No changes to historical usage or measurements occur during calculation.
-  Group-specific existing KPI strips are replaced by the formula breakdown so
-  they do not misleadingly show an uncorrected denominator. Company/category KPI
-  methods outside this group view are not modified by the feature.
+- KPI uses the same formula for a formula-enabled group's monthly/YTD energy and
+  for an electric KPI category whose assigned active meters exactly match the
+  group's active members (including child groups). Name matching only resolves
+  multiple candidate groups. KPI warnings report partial months and negative
+  results. The company electricity total and per-meter KPI rows remain raw active
+  import; parent groups include a formula child instead of its raw members.
 
 ## Schema and installation
 
@@ -72,7 +78,8 @@ count them. Select a period with labelled yields for all three inverters.
 
 `./gradlew test` includes default-off, both tariffs, mixed energy units,
 coefficient-once, tenant/module isolation, duplicate rejection, reset/missing
-data, negative/zero totals, disabling and unchanged raw records.
+data, partial/complete totals, negative/zero totals, KPI category and group KPI
+integration, disabling and unchanged raw records.
 
 The UI browser acceptance test configures the formula entirely through group
 settings in an isolated local H2 factory, checks `100+200+300+25-10=615 kWh`,
