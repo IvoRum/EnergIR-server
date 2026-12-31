@@ -118,14 +118,12 @@ public class GroupEnergyCalculationService {
             }
             daily.add(new Day(day, available && Double.isFinite(value) ? value : null));
         }
-        // Missing days are not zero. A partial sum is still useful when every selected
-        // source has data and at least one complete day exists; expose it with INCOMPLETE
-        // status so callers show the calculation with a visible data-quality warning.
+        // Missing days are not zero. When every selected source has values, the sum of
+        // the displayed component values is always the result, even if daily coverage is
+        // incomplete. Keep INCOMPLETE status so callers show the partial-data warning.
         boolean fullCoverage = complete && daily.stream().allMatch(d -> d.kwh() != null);
-        boolean hasCompleteDay = daily.stream().anyMatch(d -> d.kwh() != null);
-        Double availableTotal = total != null && hasCompleteDay ? total : null;
         return new GroupEnergyCalculationResponse(groupId, true,
-                fullCoverage ? "COMPLETE" : "INCOMPLETE", from, to, zone.getId(), availableTotal, components, daily);
+                fullCoverage ? "COMPLETE" : "INCOMPLETE", from, to, zone.getId(), total, components, daily);
     }
 
     private Series electric(Integer companyId, Integer id, Source source, LocalDate from, LocalDate to, ZoneId zone) {

@@ -35,12 +35,12 @@ cannot be included twice. Ordinary group edits preserve the formula.
   unlabelled legacy values are not assumed to be energy. Instantaneous power is
   never multiplied into daily energy without an integration time series.
 - All terms use one range/time zone and a repeatable-read database snapshot.
-- If every selected source has values and the range contains at least one day
-  with all sources available, the response always exposes the component sum as
-  `totalKwh`, including negative results. When some days are missing the status
-  is `INCOMPLETE` with partial total and coverage warning; missing days are never
-  counted as zero. If no day is complete, or a whole source is unavailable, total
-  is null. Recorded zero is valid and negative results are retained.
+- When every selected source has values, the response always exposes the sum of
+  the displayed components as `totalKwh`, including negative results. If some
+  days are missing or no day overlaps all sources, status is `INCOMPLETE` with
+  the computed total and coverage warning; missing days are never counted as
+  zero. If a whole source has no usable value (no readings, archived, reset or
+  invalid data), that component and the total are null. Recorded zero is valid.
 - Missing/deleted/archived sources, nonfinite data and electric counter resets
   invalidate the result. A stored formula can still be disabled after a source
   disappears; it does not trap the group in correction mode.

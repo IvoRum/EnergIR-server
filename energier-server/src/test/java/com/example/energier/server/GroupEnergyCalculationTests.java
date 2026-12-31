@@ -128,8 +128,6 @@ class GroupEnergyCalculationTests {
         assertEquals("INCOMPLETE", wider.status());
         assertEquals(615.0, wider.totalKwh(), 1e-8, "partial components stay visible with an explicit warning");
         assertNull(wider.daily().get(0).kwh());
-        assertNull(calculation.calculate(company.getId(), group.getId(), from.minusDays(2), from.minusDays(1),
-                "Europe/Sofia").totalKwh(), "no overlapping complete day means no total");
         solarReadings.deleteAllByPanel_Id(inverters.get(0).getId());
         solar(inverters.get(0), 999999, "kW");
         assertEquals("INCOMPLETE", result().status());
@@ -144,6 +142,26 @@ class GroupEnergyCalculationTests {
         var current = readings.findFirstByMeter_IdOrderByCreatedOnDesc(fridge.getId()).orElseThrow();
         current.setTotalActiveEnergyExportTariff1(10000); current.setTotalActiveEnergyExportTariff2(2000);
         assertEquals(0.0, result().totalKwh());
+    }
+
+    @Test void resultAlwaysEqualsDisplayedComponentsEvenWithoutAnOverlappingDay() {
+        calculation.save(company.getId(), group.getId(), formula(true));
+        for (SolarReading row : solarReadings.findByPanel_IdOrderByRecordedOnAsc(inverters.get(0).getId())) {
+            row.setRecordedOn(Instant.parse("2026-12-09T10:00:00Z"));
+            solarReadings.save(row);
+        }
+        for (int i = 1; i < inverters.size(); i++) {
+            for (SolarReading row : solarReadings.findByPanel_IdOrderByRecordedOnAsc(inverters.get(i).getId())) {
+                row.setRecordedOn(Instant.parse("2026-12-09T10:00:00Z"));
+                solarReadings.save(row);
+            }
+        }
+        solarReadings.flush();
+        var separateDays = calculation.calculate(company.getId(), group.getId(), from, to.plusDays(1), "Europe/Sofia");
+        assertEquals("INCOMPLETE", separateDays.status());
+        assertEquals(615.0, separateDays.totalKwh(), 1e-8);
+        assertTrue(separateDays.components().stream().allMatch(c -> c.kwh() != null));
+        assertTrue(separateDays.daily().stream().allMatch(d -> d.kwh() == null));
     }
 
     @Test void counterResetAndArchivedSourcesInvalidateTheTotal() {
