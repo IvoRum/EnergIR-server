@@ -5,6 +5,7 @@ import com.example.energier.server.model.request.GroupEnergyCalculationConfig.*;
 import com.example.energier.server.persistence.*;
 import com.example.energier.server.repository.*;
 import com.example.energier.server.service.GroupEnergyCalculationService;
+import com.example.energier.server.service.KpiService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +37,12 @@ class GroupEnergyCalculationTests {
     @Autowired SolarPanelRepository panels;
     @Autowired SolarReadingRepository solarReadings;
     @Autowired ObjectMapper json;
+    @Autowired KpiService kpiService;
+    @Autowired ProductGroupRepository productGroups;
+    @Autowired ProductRepository products;
+    @Autowired ProductionRecordRepository productionRecords;
+    @Autowired KpiCategoryRepository categories;
+    @Autowired KpiCategoryMeterRepository categoryMeters;
     Company company;
     GroupNode group;
     ElectricMeter fridge;
@@ -119,12 +126,13 @@ class GroupEnergyCalculationTests {
         calculation.save(company.getId(), group.getId(), formula(true));
         var wider = calculation.calculate(company.getId(), group.getId(), from.minusDays(1), to, "Europe/Sofia");
         assertEquals("INCOMPLETE", wider.status());
-        assertNull(wider.totalKwh());
+        assertEquals(615.0, wider.totalKwh(), 1e-8, "partial components stay visible with an explicit warning");
         assertNull(wider.daily().get(0).kwh());
         solarReadings.deleteAllByPanel_Id(inverters.get(0).getId());
         solar(inverters.get(0), 999999, "kW");
         assertEquals("INCOMPLETE", result().status());
         assertNull(result().components().get(0).kwh(), "power cannot be used as energy");
+        assertNull(result().totalKwh());
     }
 
     @Test void measuredZeroAndNegativeFinalResultsAreNotHidden() {
@@ -134,6 +142,26 @@ class GroupEnergyCalculationTests {
         var current = readings.findFirstByMeter_IdOrderByCreatedOnDesc(fridge.getId()).orElseThrow();
         current.setTotalActiveEnergyExportTariff1(10000); current.setTotalActiveEnergyExportTariff2(2000);
         assertEquals(0.0, result().totalKwh());
+    }
+
+    @Test void resultAlwaysEqualsDisplayedComponentsEvenWithoutAnOverlappingDay() {
+        calculation.save(company.getId(), group.getId(), formula(true));
+        for (SolarReading row : solarReadings.findByPanel_IdOrderByRecordedOnAsc(inverters.get(0).getId())) {
+            row.setRecordedOn(Instant.parse("2026-12-09T10:00:00Z"));
+            solarReadings.save(row);
+        }
+        for (int i = 1; i < inverters.size(); i++) {
+            for (SolarReading row : solarReadings.findByPanel_IdOrderByRecordedOnAsc(inverters.get(i).getId())) {
+                row.setRecordedOn(Instant.parse("2026-12-09T10:00:00Z"));
+                solarReadings.save(row);
+            }
+        }
+        solarReadings.flush();
+        var separateDays = calculation.calculate(company.getId(), group.getId(), from, to.plusDays(1), "Europe/Sofia");
+        assertEquals("INCOMPLETE", separateDays.status());
+        assertEquals(615.0, separateDays.totalKwh(), 1e-8);
+        assertTrue(separateDays.components().stream().allMatch(c -> c.kwh() != null));
+        assertTrue(separateDays.daily().stream().allMatch(d -> d.kwh() == null));
     }
 
     @Test void counterResetAndArchivedSourcesInvalidateTheTotal() {
@@ -175,6 +203,52 @@ class GroupEnergyCalculationTests {
         assertNull(result().totalKwh());
         calculation.save(company.getId(), group.getId(), formula(false));
         assertEquals("DISABLED", result().status());
+    }
+
+    @Test void kpiCategoryAndGroupKpiUseTheCorrectedFormulaAndDisplayNegativeResults() {
+        Instant now = Instant.now();
+        ProductGroup productGroup = productGroups.save(ProductGroup.builder().company(company)
+                .name("Млечно-кисел продукт").color("#3b82f6").createdOn(now).build());
+        Product product = products.save(Product.builder().company(company).group(productGroup)
+                .name("Milk").unit("kilograms").archived(false).createdOn(now).build());
+        productionRecords.save(ProductionRecord.builder().product(product).quantity(1000.0)
+                .recordedOn(Instant.parse("2026-12-08T12:00:00Z")).createdOn(now).build());
+        KpiCategory category = categories.save(KpiCategory.builder().company(company).code("cold-rooms")
+                .name("Хладилни камери").unit("kWh/kg").kind("ELECTRICITY").archived(false).deleted(false)
+                .createdOn(now).updatedOn(now).build());
+        categoryMeters.save(KpiCategoryMeter.builder().category(category).meter(fridge).createdOn(now).build());
+
+        calculation.save(company.getId(), group.getId(), formula(true));
+        var response = kpiService.getEnergyKpis(company.getId(), 2026, 12);
+        var categoryRow = response.getElectricityCategories().get(0);
+        assertEquals(615.0, categoryRow.getMonth().getEnergy(), 1e-6);
+        assertEquals(0.615, categoryRow.getMonth().getActual(), 1e-9);
+        assertEquals(615.0, categoryRow.getYtd().getEnergy(), 1e-6);
+        assertTrue(categoryRow.getWarnings().stream().anyMatch(w -> w.contains("corrected formula")));
+        assertTrue(categoryRow.getWarnings().stream().anyMatch(w -> w.contains("partial data")));
+        assertEquals(25.0, response.getElectricityMeters().get(0).getMonth().getEnergy(), 1e-6,
+                "per-meter row keeps the raw active import");
+        assertTrue(response.getElectricityMeters().get(0).getWarnings().stream()
+                .anyMatch(w -> w.contains("raw active import")));
+
+        var groupKpi = kpiService.getElectricGroupKpis(company.getId(), 2026, 12, null).get(0);
+        assertEquals(615.0, groupKpi.getTotalEnergyKwh(), 1e-6);
+        assertEquals(615.0, groupKpi.getCategories().get(0).getMonth().getEnergy(), 1e-6);
+        assertEquals(0.615, groupKpi.getActual(), 1e-9);
+        assertTrue(groupKpi.getWarnings().stream().anyMatch(w -> w.contains("corrected formula")));
+
+        // Export dominates import + solar: the negative result must not be hidden or clamped.
+        var latest = readings.findFirstByMeter_IdOrderByCreatedOnDesc(fridge.getId()).orElseThrow();
+        latest.setTotalActiveEnergyExportTariff1(1_000_000);
+        latest.setTotalActiveEnergyExportTariff2(500_000);
+        readings.saveAndFlush(latest);
+        var negative = kpiService.getEnergyKpis(company.getId(), 2026, 12).getElectricityCategories().get(0);
+        assertEquals(-863.0, negative.getMonth().getEnergy(), 1e-6);
+        assertEquals(-0.863, negative.getMonth().getActual(), 1e-9);
+        assertTrue(negative.getWarnings().stream().anyMatch(w -> w.contains("negative")));
+        var negativeGroup = kpiService.getElectricGroupKpis(company.getId(), 2026, 12, null).get(0);
+        assertEquals(-863.0, negativeGroup.getTotalEnergyKwh(), 1e-6);
+        assertEquals(-0.863, negativeGroup.getActual(), 1e-9);
     }
 
     @Test void datesRemainIsoStringsEvenWhenTheApplicationSerializesInstantsAsNumbers() throws Exception {

@@ -103,6 +103,7 @@ public class KpiService {
     private final KpiCategoryProductionGroupRepository kpiCategoryProductionGroupRepository;
     private final KpiTargetService targetService;
     private final KpiCategoryTargetService categoryTargetService;
+    private final GroupEnergyCalculationService groupEnergyCalculationService;
 
     public EnergyKpiResponse getEnergyKpis(Integer companyId, Integer year, Integer month) {
         int effectiveYear = requireYear(year);
@@ -326,6 +327,36 @@ public class KpiService {
             }
         }
 
+        // Formula-enabled electric groups replace their own usual sum in KPI too.
+        // A category uses that corrected energy only when its assigned active
+        // meters exactly match the group's active membership (including children).
+        List<GroupNode> electricGroupNodes = groupNodeRepository
+                .findAllByCompany_IdAndModuleOrderByIdAsc(companyId, GroupModule.ELECTRIC);
+        Map<Integer, List<GroupNode>> electricChildrenByParent = new HashMap<>();
+        for (GroupNode node : electricGroupNodes) {
+            if (node.getParent() != null) {
+                electricChildrenByParent.computeIfAbsent(node.getParent().getId(), id -> new ArrayList<>())
+                        .add(node);
+            }
+        }
+        Map<Integer, Set<Integer>> electricMembersByGroup = new HashMap<>();
+        for (GroupMember member : groupMemberRepository
+                .findAllByGroup_Company_IdAndGroup_Module(companyId, GroupModule.ELECTRIC)) {
+            electricMembersByGroup.computeIfAbsent(member.getGroup().getId(), id -> new LinkedHashSet<>())
+                    .add(member.getMemberId());
+        }
+        List<FormulaGroup> formulaGroups = new ArrayList<>();
+        for (GroupNode node : electricGroupNodes) {
+            if (!Boolean.TRUE.equals(node.getEnergyCalculationEnabled())
+                    || Boolean.TRUE.equals(node.getArchived())) continue;
+            Set<Integer> members = memberIdsIncludingDescendants(
+                    node.getId(), electricMembersByGroup, electricChildrenByParent);
+            members.retainAll(activeMetersById.keySet());
+            if (members.isEmpty()) continue;
+            formulaGroups.add(new FormulaGroup(node, members,
+                    formulaMonths(companyId, node, effectiveYear, zone)));
+        }
+
         Map<Long, List<GasMeter>> gasMetersByCategory = new HashMap<>();
         Map<Integer, GasMeter> activeGasMetersById = new HashMap<>();
         for (GasMeter meter : gasMeters) activeGasMetersById.put(meter.getId(), meter);
@@ -416,7 +447,10 @@ public class KpiService {
         List<KpiValueResponse> meterRows = new ArrayList<>();
         for (KpiCategory category : electricCategories) {
             List<ElectricMeter> meters = metersByCategory.getOrDefault(category.getId(), List.of());
-            Map<Integer, MonthlyValue> categoryEnergy = energyForMeters(meters, energyByMeter);
+            FormulaGroup formulaGroup = matchFormulaGroup(formulaGroups, meters, category.getName());
+            Map<Integer, MonthlyValue> categoryEnergy = formulaGroup != null
+                    ? formulaGroup.months().energy()
+                    : energyForMeters(meters, energyByMeter);
             Set<Integer> groupIds = productionGroupsByCategory.get(category.getId());
             Set<Integer> productIds = groupIds == null
                     ? null
@@ -432,6 +466,9 @@ public class KpiService {
             if (meters.isEmpty()) {
                 categoryWarnings.add("No electric meters are assigned to this category.");
             }
+            if (formulaGroup != null) {
+                categoryWarnings.addAll(formulaWarnings(formulaGroup.group().getName(), formulaGroup.months()));
+            }
             categoryRows.add(buildValue(
                     effectiveYear, effectiveMonth,
                     category.getCode(), category.getName(),
@@ -441,13 +478,18 @@ public class KpiService {
                     categoryWarnings));
 
             for (ElectricMeter meter : meters) {
+                List<String> meterWarnings = new ArrayList<>();
+                if (formulaGroup != null) {
+                    meterWarnings.add("Category KPI uses the corrected group formula \"" + formulaGroup.group().getName()
+                            + "\"; this per-meter row shows the meter's raw active import.");
+                }
                 meterRows.add(buildValue(
                         effectiveYear, effectiveMonth,
                         category.getCode(), meter.getName(),
                         category.getUnit(), "kWh",
                         category.getId(), meter.getId(), meter.getName(), 1,
                         energyByMeter.get(meter.getId()), categoryProduction, categoryTargets,
-                        new ArrayList<>()));
+                        meterWarnings));
             }
         }
 
@@ -530,6 +572,12 @@ public class KpiService {
         for (ElectricMeter meter : activeMeters) {
             meterById.put(meter.getId(), meter);
             energyByMeter.put(meter.getId(), energyForMeter(meter, yearFrom, yearTo, zone));
+        }
+        Map<Integer, FormulaMonths> formulaByGroup = new HashMap<>();
+        for (GroupNode node : allGroups) {
+            if (Boolean.TRUE.equals(node.getEnergyCalculationEnabled())) {
+                formulaByGroup.put(node.getId(), formulaMonths(companyId, node, effectiveYear, zone));
+            }
         }
 
         Map<Integer, ProductionTotals> totalProduction = newMonthProductionMap();
@@ -640,7 +688,8 @@ public class KpiService {
                     categories,
                     metersByCategory,
                     productionGroupsByCategory,
-                    categoryTargets));
+                    categoryTargets,
+                    formulaByGroup));
         }
         return result;
     }
@@ -659,34 +708,30 @@ public class KpiService {
             List<KpiCategory> categories,
             Map<Long, List<ElectricMeter>> metersByCategory,
             Map<Long, Set<Integer>> productionGroupsByCategory,
-            Map<Long, Map<Integer, Double>> categoryTargets) {
-        Set<Integer> memberIds = new LinkedHashSet<>(
-                membersByGroup.getOrDefault(group.getId(), Set.of()));
-        Set<Integer> visited = new HashSet<>();
-        ArrayList<Integer> queue = new ArrayList<>();
-        for (GroupNode child : childrenByParent.getOrDefault(group.getId(), List.of())) {
-            queue.add(child.getId());
+            Map<Long, Map<Integer, Double>> categoryTargets,
+            Map<Integer, FormulaMonths> formulaByGroup) {
+        Set<Integer> memberIds = memberIdsIncludingDescendants(
+                group.getId(), membersByGroup, childrenByParent);
+        FormulaMonths ownFormula = formulaByGroup.get(group.getId());
+        Map<Integer, MonthlyValue> groupEnergy = groupEnergyForKpi(
+                group, memberIds, membersByGroup, childrenByParent, energyByMeter, formulaByGroup);
+        double totalEnergyKwh = sumMonths(groupEnergy, month);
+
+        List<GroupNode> formulaChildren = new ArrayList<>();
+        if (ownFormula == null) {
+            collectTopFormulaGroupsBelow(group.getId(), childrenByParent, formulaByGroup, formulaChildren);
         }
-        while (!queue.isEmpty()) {
-            Integer childId = queue.remove(queue.size() - 1);
-            if (!visited.add(childId)) continue;
-            memberIds.addAll(membersByGroup.getOrDefault(childId, Set.of()));
-            for (GroupNode child : childrenByParent.getOrDefault(childId, List.of())) {
-                queue.add(child.getId());
+        List<String> groupWarnings = new ArrayList<>();
+        if (ownFormula != null) {
+            groupWarnings.addAll(formulaWarnings(group.getName(), ownFormula));
+        } else {
+            for (GroupNode child : formulaChildren) {
+                groupWarnings.addAll(formulaWarnings(child.getName(), formulaByGroup.get(child.getId())));
             }
         }
 
-        Map<Integer, MonthlyValue> groupEnergy = newMonthMap();
-        double totalEnergyKwh = 0.0;
-        for (Integer meterId : memberIds) {
-            Map<Integer, MonthlyValue> energy = energyByMeter.get(meterId);
-            if (energy == null) continue;
-            for (int m = 1; m <= 12; m++) {
-                groupEnergy.get(m).add(energy.get(m).value, energy.get(m).hasData);
-            }
-            totalEnergyKwh += sumMonths(energy, month);
-        }
-
+        Set<Integer> activeMemberIds = new HashSet<>(memberIds);
+        activeMemberIds.retainAll(meterById.keySet());
         List<KpiValueResponse> categoryRows = new ArrayList<>();
         for (KpiCategory category : categories) {
             List<ElectricMeter> assigned = metersByCategory
@@ -695,7 +740,13 @@ public class KpiService {
                     .toList();
             if (assigned.isEmpty()) continue;
 
-            Map<Integer, MonthlyValue> categoryEnergy = energyForMeters(assigned, energyByMeter);
+            Set<Integer> assignedIds = new HashSet<>();
+            for (ElectricMeter meter : assigned) assignedIds.add(meter.getId());
+            boolean useGroupFormula = ownFormula != null && !assignedIds.isEmpty()
+                    && assignedIds.equals(activeMemberIds);
+            Map<Integer, MonthlyValue> categoryEnergy = useGroupFormula
+                    ? ownFormula.energy()
+                    : energyForMeters(assigned, energyByMeter);
             Set<Integer> groupIds = productionGroupsByCategory.get(category.getId());
             Set<Integer> productIds = groupIds == null
                     ? null
@@ -704,6 +755,10 @@ public class KpiService {
                     productIds,
                     totalProduction,
                     productionByProduct);
+            List<String> categoryWarnings = new ArrayList<>();
+            if (useGroupFormula) {
+                categoryWarnings.addAll(formulaWarnings(group.getName(), ownFormula));
+            }
             categoryRows.add(buildValue(
                     year, month,
                     category.getCode(), category.getName(),
@@ -711,7 +766,7 @@ public class KpiService {
                     category.getId(), null, null, assigned.size(),
                     categoryEnergy, categoryProduction,
                     categoryTargets.getOrDefault(category.getId(), Map.of()),
-                    new ArrayList<>()));
+                    categoryWarnings));
         }
 
         KpiGroupResponse.KpiGroupResponseBuilder builder = KpiGroupResponse.builder()
@@ -721,7 +776,7 @@ public class KpiService {
                 .totalEnergyKwh(round(totalEnergyKwh, 3))
                 .totalProductionKg(round(sumProduction(totalProduction, month), 3))
                 .categories(categoryRows)
-                .warnings(new ArrayList<>());
+                .warnings(groupWarnings);
 
         if (categoryRows.size() == 1) {
             KpiValueResponse row = categoryRows.get(0);
@@ -863,6 +918,143 @@ public class KpiService {
     }
 
     // ── data helpers ─────────────────────────────────────────────────────────
+
+    private record FormulaMonths(Map<Integer, MonthlyValue> energy,
+                                 Set<Integer> incompleteMonths,
+                                 Set<Integer> negativeMonths) {}
+
+    private record FormulaGroup(GroupNode group, Set<Integer> memberIds, FormulaMonths months) {}
+
+    /** Formula energy per calendar month, using the same calculation as the group view. */
+    private FormulaMonths formulaMonths(Integer companyId, GroupNode group, int year, ZoneId zone) {
+        Map<Integer, MonthlyValue> energy = newMonthMap();
+        Set<Integer> incomplete = new TreeSet<>();
+        Set<Integer> negative = new TreeSet<>();
+        for (int m = 1; m <= 12; m++) {
+            LocalDate from = LocalDate.of(year, m, 1);
+            var result = groupEnergyCalculationService.calculate(
+                    companyId, group.getId(), from, from.plusMonths(1), zone.getId());
+            if (result.totalKwh() == null || !Double.isFinite(result.totalKwh())) continue;
+            energy.get(m).add(result.totalKwh());
+            if (result.totalKwh() < 0) negative.add(m);
+            if (!"COMPLETE".equals(result.status())) incomplete.add(m);
+        }
+        return new FormulaMonths(energy, incomplete, negative);
+    }
+
+    private List<String> formulaWarnings(String groupName, FormulaMonths formula) {
+        List<String> warnings = new ArrayList<>();
+        warnings.add("Energy uses the corrected formula from group \"" + groupName + "\".");
+        if (!formula.incompleteMonths().isEmpty()) {
+            warnings.add("Corrected group energy uses partial data in month(s) "
+                    + String.join(", ", formula.incompleteMonths().stream().sorted()
+                            .map(String::valueOf).toList())
+                    + " because not every day has data; missing days are not zero.");
+        }
+        if (!formula.negativeMonths().isEmpty()) {
+            warnings.add("Corrected group energy is negative in month(s) "
+                    + String.join(", ", formula.negativeMonths().stream().sorted()
+                            .map(String::valueOf).toList())
+                    + "; check the group formula and meter counters.");
+        }
+        return warnings;
+    }
+
+    private Set<Integer> memberIdsIncludingDescendants(
+            Integer groupId,
+            Map<Integer, Set<Integer>> membersByGroup,
+            Map<Integer, List<GroupNode>> childrenByParent) {
+        Set<Integer> memberIds = new LinkedHashSet<>(membersByGroup.getOrDefault(groupId, Set.of()));
+        Set<Integer> visited = new HashSet<>();
+        ArrayList<Integer> queue = new ArrayList<>();
+        for (GroupNode child : childrenByParent.getOrDefault(groupId, List.of())) {
+            queue.add(child.getId());
+        }
+        while (!queue.isEmpty()) {
+            Integer childId = queue.remove(queue.size() - 1);
+            if (!visited.add(childId)) continue;
+            memberIds.addAll(membersByGroup.getOrDefault(childId, Set.of()));
+            for (GroupNode child : childrenByParent.getOrDefault(childId, List.of())) {
+                queue.add(child.getId());
+            }
+        }
+        return memberIds;
+    }
+
+    /** Formula-enabled groups in the subtree, without descending into an enabled group. */
+    private void collectTopFormulaGroupsBelow(
+            Integer parentId,
+            Map<Integer, List<GroupNode>> childrenByParent,
+            Map<Integer, FormulaMonths> formulaByGroup,
+            List<GroupNode> result) {
+        for (GroupNode child : childrenByParent.getOrDefault(parentId, List.of())) {
+            if (formulaByGroup.containsKey(child.getId())) {
+                result.add(child);
+            } else {
+                collectTopFormulaGroupsBelow(child.getId(), childrenByParent, formulaByGroup, result);
+            }
+        }
+    }
+
+    /** Parent groups include a formula-enabled child instead of its raw member meters. */
+    private Map<Integer, MonthlyValue> groupEnergyForKpi(
+            GroupNode group,
+            Set<Integer> memberIds,
+            Map<Integer, Set<Integer>> membersByGroup,
+            Map<Integer, List<GroupNode>> childrenByParent,
+            Map<Integer, Map<Integer, MonthlyValue>> energyByMeter,
+            Map<Integer, FormulaMonths> formulaByGroup) {
+        FormulaMonths own = formulaByGroup.get(group.getId());
+        if (own != null) return own.energy();
+
+        List<GroupNode> formulaChildren = new ArrayList<>();
+        collectTopFormulaGroupsBelow(group.getId(), childrenByParent, formulaByGroup, formulaChildren);
+        Set<Integer> excludedMeterIds = new HashSet<>();
+        for (GroupNode child : formulaChildren) {
+            excludedMeterIds.addAll(memberIdsIncludingDescendants(
+                    child.getId(), membersByGroup, childrenByParent));
+        }
+        Map<Integer, MonthlyValue> result = newMonthMap();
+        for (Integer meterId : memberIds) {
+            if (excludedMeterIds.contains(meterId)) continue;
+            Map<Integer, MonthlyValue> energy = energyByMeter.get(meterId);
+            if (energy == null) continue;
+            for (int m = 1; m <= 12; m++) {
+                result.get(m).add(energy.get(m).value, energy.get(m).hasData);
+            }
+        }
+        for (GroupNode child : formulaChildren) {
+            FormulaMonths formula = formulaByGroup.get(child.getId());
+            for (int m = 1; m <= 12; m++) {
+                MonthlyValue value = formula.energy().get(m);
+                result.get(m).add(value.value, value.hasData);
+            }
+        }
+        return result;
+    }
+
+    /** Match an electric KPI category to a corrected group with the same active meters. */
+    private FormulaGroup matchFormulaGroup(
+            List<FormulaGroup> formulaGroups, List<ElectricMeter> meters, String categoryName) {
+        if (meters.isEmpty() || formulaGroups.isEmpty()) return null;
+        Set<Integer> meterIds = new HashSet<>();
+        for (ElectricMeter meter : meters) meterIds.add(meter.getId());
+        List<FormulaGroup> matches = new ArrayList<>();
+        for (FormulaGroup formulaGroup : formulaGroups) {
+            if (formulaGroup.memberIds().equals(meterIds)) matches.add(formulaGroup);
+        }
+        if (matches.size() <= 1) return matches.isEmpty() ? null : matches.get(0);
+        String normalized = categoryName == null ? "" : categoryName.trim().toLowerCase(Locale.ROOT);
+        FormulaGroup named = null;
+        for (FormulaGroup formulaGroup : matches) {
+            String groupName = formulaGroup.group().getName();
+            if (groupName != null && groupName.trim().toLowerCase(Locale.ROOT).equals(normalized)) {
+                if (named != null) return null;
+                named = formulaGroup;
+            }
+        }
+        return named;
+    }
 
     private Map<Integer, MonthlyValue> energyForMeter(
             ElectricMeter meter, Instant from, Instant to, ZoneId zone) {
