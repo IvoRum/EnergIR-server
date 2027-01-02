@@ -1,5 +1,15 @@
 package com.example.energier.server.model.request;
 
+
+
+
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.example.energier.server.config.PublicIdDeserializers;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -13,15 +23,32 @@ import java.util.List;
 @AllArgsConstructor
 @NoArgsConstructor
 public class UpdateKpiCategoryRequest {
+    @Size(max = 200)
     private String name;
+    @Size(max = 32)
     private String unit;
     private Boolean archived;
     /** Electric meters; used for ELECTRICITY categories. */
-    private List<Integer> meterIds;
+    @Size(max = 1000)
+    @Valid
+    @JsonDeserialize(contentUsing = PublicIdDeserializers.IntId.class)
+    private List<@Positive Integer> meterIds;
     /** Gas meters; used for GAS categories. */
-    private List<Integer> gasMeterIds;
+    @Size(max = 1000)
+    @Valid
+    @JsonDeserialize(contentUsing = PublicIdDeserializers.IntId.class)
+    private List<@Positive Integer> gasMeterIds;
+    @Size(max = 32)
     private String gasSource;
+    @DecimalMin("0.0")
+    @DecimalMax("1.0E15")
     private Double gasCoefficient;
-    private List<Integer> gasGroupIds;
-    private List<Integer> productionGroupIds;
+    @Size(max = 1000)
+    @Valid
+    @JsonDeserialize(contentUsing = PublicIdDeserializers.IntId.class)
+    private List<@Positive Integer> gasGroupIds;
+    @Size(max = 1000)
+    @Valid
+    @JsonDeserialize(contentUsing = PublicIdDeserializers.IntId.class)
+    private List<@Positive Integer> productionGroupIds;
 }

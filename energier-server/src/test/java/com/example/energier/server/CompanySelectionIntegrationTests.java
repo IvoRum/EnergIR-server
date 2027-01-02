@@ -126,6 +126,34 @@ class CompanySelectionIntegrationTests {
     }
 
     @Test
+    void edgeIngestionRequiresCompanySelectionAndScopesDuplicateLookup() throws Exception {
+        String payload = "{\"edgeId\":\"selection-edge\",\"edgeMeterId\":1,\"voltageL1\":230,\"voltageL2\":231,\"voltageL3\":232,\"amperageL1\":1,\"amperageL2\":2,\"amperageL3\":3}";
+        for (String endpoint : new String[]{"/api/v1/readings", "/api/v1/readings/voltage", "/api/v1/readings/amperage"}) {
+            mvc.perform(post(endpoint).contentType(MediaType.APPLICATION_JSON).content(payload))
+                    .andExpect(status().isUnauthorized());
+            mvc.perform(post(endpoint).header("Authorization", bearer)
+                            .contentType(MediaType.APPLICATION_JSON).content(payload))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(post(endpoint).header("Authorization", bearer).header("X-Company-Code", "PE-FOREIGN")
+                            .contentType(MediaType.APPLICATION_JSON).content(payload))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post(endpoint).header("Authorization", bearer).header("X-Company-Code", "PE-FIRST")
+                            .contentType(MediaType.APPLICATION_JSON).content(payload))
+                    .andExpect(status().isCreated());
+        }
+    }
+
+    @Test
+    void invalidLoginAndRegistrationAreRejectedBeforeDatabaseWork() throws Exception {
+        mvc.perform(post("/api/vi/auth/authenticate").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"not-an-email\",\"password\":\"x\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/vi/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"valid@example.test\",\"password\":\"short\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void singleCompanyEdgeAccountStillWorksWithoutSelectionHeader() throws Exception {
         User edgeUser = users.save(User.builder().email("edge@example.test").password(encoder.encode("test"))
                 .role(Role.USER).build());

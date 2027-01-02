@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.CreateGroupNodeRequest;
 import com.example.energier.server.model.request.UpdateGroupNodeRequest;
 import com.example.energier.server.model.responce.GroupNodeResponse;
@@ -40,7 +42,7 @@ public class GroupNodeController {
     public ResponseEntity<GroupNodeResponse> create(
             Authentication authentication,
             @RequestParam(name = "module") GroupModule module,
-            @RequestBody CreateGroupNodeRequest request
+            @Valid @RequestBody CreateGroupNodeRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED).body(groupService.create(companyId, module, request));
@@ -51,7 +53,7 @@ public class GroupNodeController {
             Authentication authentication,
             @RequestParam(name = "module") GroupModule module,
             @PathVariable Integer id,
-            @RequestBody UpdateGroupNodeRequest request
+            @Valid @RequestBody UpdateGroupNodeRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(groupService.update(companyId, module, id, request));

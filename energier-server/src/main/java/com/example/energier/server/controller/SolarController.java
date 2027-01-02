@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.CreateSolarGroupRequest;
 import com.example.energier.server.model.request.CreateSolarPanelRequest;
 import com.example.energier.server.model.request.CreateSolarReadingRequest;
@@ -33,7 +35,7 @@ public class SolarController {
 
     @PostMapping("/import-yield")
     public ResponseEntity<SolarYieldImportResponse> importYield(
-            Authentication authentication, @RequestBody SolarYieldImportRequest request) {
+            Authentication authentication, @Valid @RequestBody SolarYieldImportRequest request) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(yieldImportService.importYield(companyId, request));
     }
@@ -56,7 +58,7 @@ public class SolarController {
     @PostMapping("/groups")
     public ResponseEntity<SolarGroupResponse> createGroup(
             Authentication authentication,
-            @RequestBody CreateSolarGroupRequest request
+            @Valid @RequestBody CreateSolarGroupRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -104,7 +106,7 @@ public class SolarController {
     @PostMapping
     public ResponseEntity<SolarPanelResponse> create(
             Authentication authentication,
-            @RequestBody CreateSolarPanelRequest request
+            @Valid @RequestBody CreateSolarPanelRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -115,7 +117,7 @@ public class SolarController {
     public ResponseEntity<SolarPanelResponse> update(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody UpdateSolarPanelRequest request
+            @Valid @RequestBody UpdateSolarPanelRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(solarService.update(companyId, id, request));
@@ -154,7 +156,7 @@ public class SolarController {
     public ResponseEntity<SolarPanelResponse> addReading(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody CreateSolarReadingRequest request
+            @Valid @RequestBody CreateSolarReadingRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(solarService.addReading(companyId, id, request));
@@ -176,7 +178,7 @@ public class SolarController {
             Authentication authentication,
             @PathVariable Integer id,
             @PathVariable Long readingId,
-            @RequestBody UpdateSolarReadingRequest request
+            @Valid @RequestBody UpdateSolarReadingRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(solarService.updateReading(companyId, id, readingId, request));
@@ -186,7 +188,7 @@ public class SolarController {
     public ResponseEntity<SolarGroupResponse> updateGroup(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody UpdateSolarGroupRequest request
+            @Valid @RequestBody UpdateSolarGroupRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(solarService.updateGroup(companyId, id, request));

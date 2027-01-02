@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.CreateCompressorReadingRequest;
 import com.example.energier.server.model.request.CreateCompressorRequest;
 import com.example.energier.server.model.request.UpdateCompressorRequest;
@@ -44,7 +46,7 @@ public class CompressorController {
     @PostMapping
     public ResponseEntity<CompressorResponse> create(
             Authentication authentication,
-            @RequestBody CreateCompressorRequest request
+            @Valid @RequestBody CreateCompressorRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED).body(compressorService.create(companyId, request));
@@ -54,7 +56,7 @@ public class CompressorController {
     public ResponseEntity<CompressorResponse> update(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody UpdateCompressorRequest request
+            @Valid @RequestBody UpdateCompressorRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(compressorService.update(companyId, id, request));
@@ -94,7 +96,7 @@ public class CompressorController {
     public ResponseEntity<CompressorResponse> addReading(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody CreateCompressorReadingRequest request
+            @Valid @RequestBody CreateCompressorReadingRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED).body(compressorService.addReading(companyId, id, request));
@@ -105,7 +107,7 @@ public class CompressorController {
             Authentication authentication,
             @PathVariable Integer id,
             @PathVariable Long readingId,
-            @RequestBody CreateCompressorReadingRequest request
+            @Valid @RequestBody CreateCompressorReadingRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(compressorService.updateReading(companyId, id, readingId, request));

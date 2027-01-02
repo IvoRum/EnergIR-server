@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.CreateDeviceRequest;
 import com.example.energier.server.model.request.HeartbeatRequest;
 import com.example.energier.server.model.request.UpdateDeviceRequest;
@@ -43,7 +45,7 @@ public class DeviceController {
     @PostMapping
     public ResponseEntity<DeviceResponse> create(
             Authentication authentication,
-            @RequestBody CreateDeviceRequest request
+            @Valid @RequestBody CreateDeviceRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -54,7 +56,7 @@ public class DeviceController {
     @PostMapping("/heartbeat")
     public ResponseEntity<DeviceResponse> heartbeat(
             Authentication authentication,
-            @RequestBody HeartbeatRequest request
+            @Valid @RequestBody HeartbeatRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(deviceService.heartbeat(companyId, request.getCode()));
@@ -64,7 +66,7 @@ public class DeviceController {
     public ResponseEntity<DeviceResponse> update(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody UpdateDeviceRequest request
+            @Valid @RequestBody UpdateDeviceRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(deviceService.update(companyId, id, request));

@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.CompleteLiveMeasurementRequest;
 import com.example.energier.server.model.responce.LiveMeasurementResponse;
 import com.example.energier.server.service.CompanyService;
@@ -36,7 +38,7 @@ public class LiveMeasurementController {
 
     @PutMapping("/live-measurements/edge/{edgeId}/{id}")
     public ResponseEntity<LiveMeasurementResponse> complete(Authentication auth, @PathVariable String edgeId,
-            @PathVariable String id, @RequestBody CompleteLiveMeasurementRequest body) {
+            @PathVariable String id, @Valid @RequestBody CompleteLiveMeasurementRequest body) {
         return ResponseEntity.ok(measurements.complete(companies.requireCompanyId(auth.getName()), edgeId, id, body));
     }
 }

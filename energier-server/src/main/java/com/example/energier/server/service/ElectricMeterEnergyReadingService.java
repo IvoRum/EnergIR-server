@@ -39,9 +39,21 @@ public class ElectricMeterEnergyReadingService {
     private final DeviceRepository deviceRepository;
     private final ElectricMeterEnergyUsageService usageService;
 
-    public ElectricMeterEnergyReadingResponse create(CreateElectricMeterEnergyReadingRequest request) {        ElectricMeter meter = meterRepository.findByEdgeIdAndEdgeMeterId(request.getEdgeId(), request.getEdgeMeterId())
+    public ElectricMeterEnergyReadingResponse create(Integer companyId, CreateElectricMeterEnergyReadingRequest request) {
+        ElectricMeter meter = meterRepository.findByCompany_IdAndEdgeIdAndEdgeMeterId(companyId, request.getEdgeId(), request.getEdgeMeterId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
-                        "No meter registered for edgeId=" + request.getEdgeId() + ", edgeMeterId=" + request.getEdgeMeterId()));
+                        "Meter not found"));
+
+        double[] counters = { request.getTotalActiveEnergyImportTariff1(), request.getTotalActiveEnergyImportTariff2(),
+                request.getTotalActiveEnergyExportTariff1(), request.getTotalActiveEnergyExportTariff2(),
+                request.getTotalReactiveEnergyImportTariff1(), request.getTotalReactiveEnergyImportTariff2(),
+                request.getTotalReactiveEnergyExportTariff1(), request.getTotalReactiveEnergyExportTariff2(),
+                request.getTotalApparentEnergyTariff1(), request.getTotalApparentEnergyTariff2() };
+        for (double value : counters) {
+            if (!Double.isFinite(value) || value < 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Counters must be finite and non-negative");
+            }
+        }
 
         Instant createdOn = request.getCreatedOn() != null ? request.getCreatedOn() : Instant.now();
 
@@ -82,9 +94,9 @@ public class ElectricMeterEnergyReadingService {
     ) {
         ElectricMeter meter = meterRepository.findByIdAndCompany_Id(meterId, companyId)
                 .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Meter with id " + meterId + " not found"));
+                        HttpStatus.NOT_FOUND, "Meter not found"));
 
-        if (request.getValue() == null || request.getValue() <= 0) {
+        if (request.getValue() == null || !Double.isFinite(request.getValue()) || request.getValue() <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Reading value must be greater than zero");
         }
@@ -164,7 +176,7 @@ public class ElectricMeterEnergyReadingService {
     ) {
         ElectricMeter meter = meterRepository.findByIdAndCompany_Id(meterId, companyId)
                 .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Meter with id " + meterId + " not found"));
+                        HttpStatus.NOT_FOUND, "Meter not found"));
         ElectricMeterEnergyReading reading = readingRepository.findByIdAndMeter_Id(readingId, meter.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reading not found"));
 
@@ -210,7 +222,7 @@ public class ElectricMeterEnergyReadingService {
     public void deleteReading(Integer companyId, Integer meterId, Long readingId) {
         ElectricMeter meter = meterRepository.findByIdAndCompany_Id(meterId, companyId)
                 .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Meter with id " + meterId + " not found"));
+                        HttpStatus.NOT_FOUND, "Meter not found"));
         ElectricMeterEnergyReading reading = readingRepository.findByIdAndMeter_Id(readingId, meter.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reading not found"));
 
@@ -250,7 +262,7 @@ public class ElectricMeterEnergyReadingService {
 
     public List<ElectricMeterEnergyReadingResponse> getHistory(Integer meterId, Instant since, int limit) {
         if (!meterRepository.existsById(meterId)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Meter with id " + meterId + " not found");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Meter not found");
         }
 
         Instant from = since != null ? since : Instant.EPOCH;
@@ -274,7 +286,7 @@ public class ElectricMeterEnergyReadingService {
             String order
     ) {
         if (!meterRepository.existsById(meterId)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Meter with id " + meterId + " not found");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Meter not found");
         }
 
         Sort.Direction direction;

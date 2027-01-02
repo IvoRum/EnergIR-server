@@ -6,6 +6,8 @@ import com.example.energier.server.model.responce.AuthenticationResponse;
 import com.example.energier.server.service.AuthenticationService;
 import com.example.energier.server.service.RegisterService;
 import lombok.RequiredArgsConstructor;
+import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -20,20 +22,22 @@ public class AuthenticationController {
 
     @PostMapping("/authenticate")
     public ResponseEntity<AuthenticationResponse> authenticate(
-            @RequestBody AuthenticationRequest request,
-            @RequestHeader("Host") String remoteAddress
+            @Valid @RequestBody AuthenticationRequest request,
+            HttpServletRequest servletRequest
     ) {
-        request.setIpAddress(remoteAddress);
+        request.setEmail(request.getEmail().trim().toLowerCase(java.util.Locale.ROOT));
+        request.setIpAddress(servletRequest.getRemoteAddr());
         var response = authenticationService.authenticate(request);
         return response.getAccessToken() != null ? ResponseEntity.ok(response) : ResponseEntity.status(HttpStatus.FORBIDDEN).build();
     }
 
     @PostMapping("/register")
     public ResponseEntity<AuthenticationResponse> registerUser(
-            @RequestBody RegistrationRequest request,
-            @RequestHeader("Host") String remoteAddress
+            @Valid @RequestBody RegistrationRequest request,
+            HttpServletRequest servletRequest
     ) {
-        request.setIpAddress(remoteAddress);
+        request.setEmail(request.getEmail().trim().toLowerCase(java.util.Locale.ROOT));
+        request.setIpAddress(servletRequest.getRemoteAddr());
         AuthenticationResponse response = registerService.registerUser(request);
         if(response == null){
             return ResponseEntity.status(HttpStatus.SEE_OTHER).body(null);

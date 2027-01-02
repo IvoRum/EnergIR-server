@@ -12,6 +12,7 @@ import com.example.energier.server.service.ElectricMeterEnergyReadingService;
 import com.example.energier.server.service.ElectricMeterReadingImportService;
 import com.example.energier.server.service.ElectricMeterService;
 import lombok.RequiredArgsConstructor;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -39,7 +40,7 @@ public class ElectricMeterEnergyReadingController {
     @PostMapping("/api/v1/meters/import-readings")
     public ResponseEntity<ImportElectricMeterReadingsResponse> importReadings(
             Authentication authentication,
-            @RequestBody ImportElectricMeterReadingsRequest request
+            @Valid @RequestBody ImportElectricMeterReadingsRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(readingImportService.importReadings(companyId, request));
@@ -47,16 +48,18 @@ public class ElectricMeterEnergyReadingController {
 
     @PostMapping("/api/v1/readings")
     public ResponseEntity<ElectricMeterEnergyReadingResponse> create(
-            @RequestBody CreateElectricMeterEnergyReadingRequest request
+            Authentication authentication,
+            @Valid @RequestBody CreateElectricMeterEnergyReadingRequest request
     ) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(readingService.create(request));
+        Integer companyId = companyService.requireCompanyId(authentication.getName());
+        return ResponseEntity.status(HttpStatus.CREATED).body(readingService.create(companyId, request));
     }
 
     @PostMapping("/api/v1/meters/{meterId}/readings")
     public ResponseEntity<ElectricMeterEnergyReadingResponse> createForMeter(
             Authentication authentication,
             @PathVariable Integer meterId,
-            @RequestBody CreateMeterReadingRequest request
+            @Valid @RequestBody CreateMeterReadingRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -74,7 +77,7 @@ public class ElectricMeterEnergyReadingController {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         electricMeterService.getById(companyId, meterId);
 
-        int effectiveLimit = limit == null ? DEFAULT_LIMIT : Math.min(limit, MAX_LIMIT);
+        int effectiveLimit = limit == null ? DEFAULT_LIMIT : Math.min(Math.max(1, limit), MAX_LIMIT);
         return ResponseEntity.ok(readingService.getHistory(meterId, since, effectiveLimit));
     }
 
@@ -104,7 +107,7 @@ public class ElectricMeterEnergyReadingController {
             Authentication authentication,
             @PathVariable Integer meterId,
             @PathVariable Long readingId,
-            @RequestBody UpdateElectricMeterEnergyReadingRequest request
+            @Valid @RequestBody UpdateElectricMeterEnergyReadingRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(readingService.updateReading(companyId, meterId, readingId, request));

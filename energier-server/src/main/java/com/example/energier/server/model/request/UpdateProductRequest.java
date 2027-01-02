@@ -1,5 +1,11 @@
 package com.example.energier.server.model.request;
 
+
+
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.example.energier.server.config.PublicIdDeserializers;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -10,8 +16,13 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @NoArgsConstructor
 public class UpdateProductRequest {
+    @Size(max = 200)
     private String name;
+    @Size(max = 2000)
     private String description;
+    @Positive
+    @JsonDeserialize(using = PublicIdDeserializers.IntId.class)
     private Integer groupId;
+    @Size(max = 32)
     private String unit;
 }

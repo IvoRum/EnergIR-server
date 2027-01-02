@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.CompressorKpiCategoryRequest;
 import com.example.energier.server.model.request.CompressorKpiMeterRequest;
 import com.example.energier.server.model.responce.CompressorKpiResponse;
@@ -35,7 +37,7 @@ public class CompressorKpiController {
     /** Null meterId selects the main electric meter. */
     @PutMapping("/electric-meter")
     public ResponseEntity<Void> setElectricMeter(
-            Authentication authentication, @RequestBody CompressorKpiMeterRequest request) {
+            Authentication authentication, @Valid @RequestBody CompressorKpiMeterRequest request) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         kpiService.setMainMeter(companyId, request);
         return ResponseEntity.noContent().build();
@@ -44,7 +46,7 @@ public class CompressorKpiController {
     @PutMapping("/categories/{id}/electric-meter")
     public ResponseEntity<Void> setCategoryElectricMeter(
             Authentication authentication, @PathVariable Long id,
-            @RequestBody CompressorKpiMeterRequest request) {
+            @Valid @RequestBody CompressorKpiMeterRequest request) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         kpiService.setCategoryMeter(companyId, id, request);
         return ResponseEntity.noContent().build();
@@ -58,7 +60,7 @@ public class CompressorKpiController {
 
     @PostMapping("/categories")
     public ResponseEntity<KpiCategoryResponse> createCategory(
-            Authentication authentication, @RequestBody CompressorKpiCategoryRequest request) {
+            Authentication authentication, @Valid @RequestBody CompressorKpiCategoryRequest request) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(kpiService.createCategory(companyId, request, authentication.getName()));
@@ -67,7 +69,7 @@ public class CompressorKpiController {
     @PutMapping("/categories/{id}")
     public ResponseEntity<KpiCategoryResponse> updateCategory(
             Authentication authentication, @PathVariable Long id,
-            @RequestBody CompressorKpiCategoryRequest request) {
+            @Valid @RequestBody CompressorKpiCategoryRequest request) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(kpiService.updateCategory(companyId, id, request, authentication.getName()));
     }

@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.CreateFeedbackRequest;
 import com.example.energier.server.model.responce.FeedbackResponse;
 import com.example.energier.server.service.CompanyService;
@@ -23,7 +25,7 @@ public class FeedbackController {
     @PostMapping
     public ResponseEntity<FeedbackResponse> submit(
             Authentication authentication,
-            @RequestBody CreateFeedbackRequest request
+            @Valid @RequestBody CreateFeedbackRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)

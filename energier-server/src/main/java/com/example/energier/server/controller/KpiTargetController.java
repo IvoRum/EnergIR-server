@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.KpiTargetRequest;
 import com.example.energier.server.model.responce.KpiTargetHistoryResponse;
 import com.example.energier.server.model.responce.KpiTargetResponse;
@@ -43,7 +45,7 @@ public class KpiTargetController {
     @PutMapping
     public ResponseEntity<List<KpiTargetResponse>> upsert(
             Authentication authentication,
-            @RequestBody List<KpiTargetRequest> requests
+            @Valid @RequestBody List<KpiTargetRequest> requests
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(targetService.upsertAll(companyId, requests, authentication.getName()));

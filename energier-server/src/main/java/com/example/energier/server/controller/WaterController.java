@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.CreateWaterGroupRequest;
 import com.example.energier.server.model.request.CreateWaterMeterRequest;
 import com.example.energier.server.model.request.CreateWaterReadingRequest;
@@ -45,7 +47,7 @@ public class WaterController {
     @PostMapping("/groups")
     public ResponseEntity<WaterGroupResponse> createGroup(
             Authentication authentication,
-            @RequestBody CreateWaterGroupRequest request
+            @Valid @RequestBody CreateWaterGroupRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -74,7 +76,7 @@ public class WaterController {
     @PostMapping
     public ResponseEntity<WaterMeterResponse> create(
             Authentication authentication,
-            @RequestBody CreateWaterMeterRequest request
+            @Valid @RequestBody CreateWaterMeterRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -85,7 +87,7 @@ public class WaterController {
     public ResponseEntity<WaterMeterResponse> update(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody UpdateWaterMeterRequest request
+            @Valid @RequestBody UpdateWaterMeterRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(waterService.update(companyId, id, request));
@@ -124,7 +126,7 @@ public class WaterController {
     public ResponseEntity<WaterMeterResponse> addReading(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody CreateWaterReadingRequest request
+            @Valid @RequestBody CreateWaterReadingRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(waterService.addReading(companyId, id, request));
@@ -146,7 +148,7 @@ public class WaterController {
             Authentication authentication,
             @PathVariable Integer id,
             @PathVariable Long readingId,
-            @RequestBody UpdateWaterReadingRequest request
+            @Valid @RequestBody UpdateWaterReadingRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(waterService.updateReading(companyId, id, readingId, request));
@@ -156,7 +158,7 @@ public class WaterController {
     public ResponseEntity<WaterGroupResponse> updateGroup(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody UpdateWaterGroupRequest request
+            @Valid @RequestBody UpdateWaterGroupRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(waterService.updateGroup(companyId, id, request));

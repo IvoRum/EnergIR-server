@@ -42,13 +42,12 @@ public class ElectricMeterVoltageReadingService {
     private final DeviceRepository deviceRepository;
 
     /** Saves one edge sample. A repeat for the same meter and timestamp is idempotent. */
-    public ElectricMeterVoltageReadingResponse create(CreateElectricMeterVoltageReadingRequest request) {
+    public ElectricMeterVoltageReadingResponse create(Integer companyId, CreateElectricMeterVoltageReadingRequest request) {
         ElectricMeter meter = meterRepository
-                .findByEdgeIdAndEdgeMeterId(request.getEdgeId(), request.getEdgeMeterId())
+                .findByCompany_IdAndEdgeIdAndEdgeMeterId(companyId, request.getEdgeId(), request.getEdgeMeterId())
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
-                        "No meter registered for edgeId=" + request.getEdgeId()
-                                + ", edgeMeterId=" + request.getEdgeMeterId()));
+                        "Meter not found"));
 
         double l1 = requireVoltage(request.getVoltageL1(), "voltageL1");
         double l2 = requireVoltage(request.getVoltageL2(), "voltageL2");

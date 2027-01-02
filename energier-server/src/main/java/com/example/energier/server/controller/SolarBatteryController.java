@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.CreateSolarBatteryRequest;
 import com.example.energier.server.model.request.UpdateSolarBatteryRequest;
 import com.example.energier.server.model.responce.SolarBatteryResponse;
@@ -50,7 +52,7 @@ public class SolarBatteryController {
     @PostMapping
     public ResponseEntity<SolarBatteryResponse> create(
             Authentication authentication,
-            @RequestBody CreateSolarBatteryRequest request
+            @Valid @RequestBody CreateSolarBatteryRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -61,7 +63,7 @@ public class SolarBatteryController {
     public ResponseEntity<SolarBatteryResponse> update(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody UpdateSolarBatteryRequest request
+            @Valid @RequestBody UpdateSolarBatteryRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(batteryService.update(companyId, id, request));

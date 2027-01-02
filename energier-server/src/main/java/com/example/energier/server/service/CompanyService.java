@@ -98,8 +98,9 @@ public class CompanyService {
         }
 
         String name = rawName == null ? "" : rawName.trim();
-        if (name.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Company name is required");
+        if (name.length() > 200) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Company name is too long");
+        if (name.isEmpty() || name.length() > 200) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Company name must contain 1 to 200 characters");
         }
 
         Company company = Company.builder()

@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.SetBannerPositionRequest;
 import com.example.energier.server.model.responce.BannerResponse;
 import com.example.energier.server.persistence.Banner;
@@ -73,7 +75,7 @@ public class BannerController {
     public ResponseEntity<BannerResponse> updatePosition(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody SetBannerPositionRequest request
+            @Valid @RequestBody SetBannerPositionRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(bannerService.updatePosition(

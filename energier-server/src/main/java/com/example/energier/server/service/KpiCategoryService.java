@@ -265,7 +265,7 @@ public class KpiCategoryService {
         for (Integer groupId : new LinkedHashSet<>(groupIds)) {
             GroupNode group = byId.get(groupId);
             if (group == null || Boolean.TRUE.equals(group.getArchived())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Active gas group " + groupId + " not found");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Gas group not found");
             }
             rows.add(KpiCategoryGasGroup.builder().category(category).gasGroup(group).createdOn(Instant.now()).build());
         }

@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.CreateProductGroupRequest;
 import com.example.energier.server.model.request.CreateProductRequest;
 import com.example.energier.server.model.request.CreateProductionRecordRequest;
@@ -64,7 +66,7 @@ public class ProductionController {
     @PostMapping("/groups")
     public ResponseEntity<ProductGroupResponse> createGroup(
             Authentication authentication,
-            @RequestBody CreateProductGroupRequest request
+            @Valid @RequestBody CreateProductGroupRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -93,7 +95,7 @@ public class ProductionController {
     @PostMapping
     public ResponseEntity<ProductResponse> create(
             Authentication authentication,
-            @RequestBody CreateProductRequest request
+            @Valid @RequestBody CreateProductRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -104,7 +106,7 @@ public class ProductionController {
     public ResponseEntity<ProductResponse> update(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody UpdateProductRequest request
+            @Valid @RequestBody UpdateProductRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(productionService.update(companyId, id, request));
@@ -124,7 +126,7 @@ public class ProductionController {
     public ResponseEntity<ProductResponse> addData(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody CreateProductionRecordRequest request
+            @Valid @RequestBody CreateProductionRecordRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(productionService.addRecord(companyId, id, request));
@@ -146,7 +148,7 @@ public class ProductionController {
             Authentication authentication,
             @PathVariable Integer id,
             @PathVariable Long recordId,
-            @RequestBody UpdateProductionRecordRequest request
+            @Valid @RequestBody UpdateProductionRecordRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(productionService.updateRecord(companyId, id, recordId, request));
@@ -156,7 +158,7 @@ public class ProductionController {
     public ResponseEntity<ProductGroupResponse> updateGroup(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody UpdateProductGroupRequest request
+            @Valid @RequestBody UpdateProductGroupRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(productionService.updateGroup(companyId, id, request));

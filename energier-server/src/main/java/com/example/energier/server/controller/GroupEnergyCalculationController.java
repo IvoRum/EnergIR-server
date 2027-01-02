@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.GroupEnergyCalculationConfig;
 import com.example.energier.server.model.responce.GroupEnergyCalculationResponse;
 import com.example.energier.server.service.CompanyService;
@@ -25,7 +27,7 @@ public class GroupEnergyCalculationController {
 
     @PutMapping
     public GroupEnergyCalculationResponse.Settings save(Authentication auth, @PathVariable Integer id,
-                                                        @RequestBody GroupEnergyCalculationConfig body) {
+                                                        @Valid @RequestBody GroupEnergyCalculationConfig body) {
         return calculations.save(companies.requireCompanyId(auth.getName()), id, body);
     }
 

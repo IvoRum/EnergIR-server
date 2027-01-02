@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.CreateKpiCategoryRequest;
 import com.example.energier.server.model.request.KpiCategoryTargetRequest;
 import com.example.energier.server.model.request.UpdateKpiCategoryRequest;
@@ -39,7 +41,7 @@ public class KpiCategoryController {
     @PostMapping
     public ResponseEntity<KpiCategoryResponse> create(
             Authentication authentication,
-            @RequestBody CreateKpiCategoryRequest request) {
+            @Valid @RequestBody CreateKpiCategoryRequest request) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(categoryService.create(companyId, request, authentication.getName()));
@@ -57,7 +59,7 @@ public class KpiCategoryController {
     public ResponseEntity<KpiCategoryResponse> update(
             Authentication authentication,
             @PathVariable Long id,
-            @RequestBody UpdateKpiCategoryRequest request) {
+            @Valid @RequestBody UpdateKpiCategoryRequest request) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(categoryService.update(companyId, id, request, authentication.getName()));
     }
@@ -105,7 +107,7 @@ public class KpiCategoryController {
     public ResponseEntity<List<KpiCategoryTargetResponse>> upsertTargets(
             Authentication authentication,
             @PathVariable Long id,
-            @RequestBody List<KpiCategoryTargetRequest> requests) {
+            @Valid @RequestBody List<KpiCategoryTargetRequest> requests) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(
                 targetService.upsertAll(companyId, id, requests, authentication.getName()));

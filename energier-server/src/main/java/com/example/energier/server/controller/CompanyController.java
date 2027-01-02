@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.CreateCompanyRequest;
 import com.example.energier.server.model.responce.CompanyResponse;
 import com.example.energier.server.service.CompanyService;
@@ -28,7 +30,7 @@ public class CompanyController {
     @PostMapping
     public ResponseEntity<CompanyResponse> create(
             Authentication authentication,
-            @RequestBody CreateCompanyRequest request
+            @Valid @RequestBody CreateCompanyRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(companyService.createCompanyForUser(authentication.getName(), request.getName()));

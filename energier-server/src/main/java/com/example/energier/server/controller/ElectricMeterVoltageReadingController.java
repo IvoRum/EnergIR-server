@@ -7,6 +7,7 @@ import com.example.energier.server.service.CompanyService;
 import com.example.energier.server.service.ElectricMeterService;
 import com.example.energier.server.service.ElectricMeterVoltageReadingService;
 import lombok.RequiredArgsConstructor;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -37,9 +38,11 @@ public class ElectricMeterVoltageReadingController {
     /** Edge device ingestion. Values are stored exactly as received. */
     @PostMapping("/api/v1/readings/voltage")
     public ResponseEntity<ElectricMeterVoltageReadingResponse> create(
-            @RequestBody CreateElectricMeterVoltageReadingRequest request
+            Authentication authentication,
+            @Valid @RequestBody CreateElectricMeterVoltageReadingRequest request
     ) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(voltageService.create(request));
+        Integer companyId = companyService.requireCompanyId(authentication.getName());
+        return ResponseEntity.status(HttpStatus.CREATED).body(voltageService.create(companyId, request));
     }
 
     /** List form, e.g. for a chart or the latest voltage samples. */

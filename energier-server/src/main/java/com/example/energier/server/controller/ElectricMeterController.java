@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.CreateElectricMeterRequest;
 import com.example.energier.server.model.request.SetElectricMeterCoefficientRequest;
 import com.example.energier.server.model.request.UpdateElectricMeterRequest;
@@ -69,7 +71,7 @@ public class ElectricMeterController {
     @PostMapping
     public ResponseEntity<ElectricMeterResponse> create(
             Authentication authentication,
-            @RequestBody CreateElectricMeterRequest request
+            @Valid @RequestBody CreateElectricMeterRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -80,7 +82,7 @@ public class ElectricMeterController {
     public ResponseEntity<ElectricMeterResponse> update(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody UpdateElectricMeterRequest request
+            @Valid @RequestBody UpdateElectricMeterRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(electricMeterService.update(companyId, id, request));
@@ -101,7 +103,7 @@ public class ElectricMeterController {
     public ResponseEntity<ElectricMeterResponse> addCoefficient(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody SetElectricMeterCoefficientRequest request
+            @Valid @RequestBody SetElectricMeterCoefficientRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(electricMeterService.setCoefficient(companyId, id, request.getCoefficient()));
@@ -112,7 +114,7 @@ public class ElectricMeterController {
     public ResponseEntity<ElectricMeterResponse> updateCoefficient(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody SetElectricMeterCoefficientRequest request
+            @Valid @RequestBody SetElectricMeterCoefficientRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(electricMeterService.setCoefficient(companyId, id, request.getCoefficient()));

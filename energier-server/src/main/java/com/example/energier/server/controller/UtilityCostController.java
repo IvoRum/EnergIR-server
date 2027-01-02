@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.CreateUtilityCostRequest;
 import com.example.energier.server.model.request.SetUtilityCostHeatValueRequest;
 import com.example.energier.server.model.request.UpdateUtilityCostRequest;
@@ -55,7 +57,7 @@ public class UtilityCostController {
     @PostMapping
     public ResponseEntity<UtilityCostResponse> create(
             Authentication authentication,
-            @RequestBody CreateUtilityCostRequest request
+            @Valid @RequestBody CreateUtilityCostRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -66,7 +68,7 @@ public class UtilityCostController {
     public ResponseEntity<UtilityCostResponse> update(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody UpdateUtilityCostRequest request
+            @Valid @RequestBody UpdateUtilityCostRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(utilityCostService.update(companyId, id, request));
@@ -87,7 +89,7 @@ public class UtilityCostController {
     public ResponseEntity<UtilityCostResponse> setHeatValue(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody SetUtilityCostHeatValueRequest request
+            @Valid @RequestBody SetUtilityCostHeatValueRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(utilityCostService.setHeatValue(companyId, id, request.getHeatValue()));

@@ -1,5 +1,7 @@
 package com.example.energier.server.controller;
 
+
+import jakarta.validation.Valid;
 import com.example.energier.server.model.request.CreateGasGroupRequest;
 import com.example.energier.server.model.request.CreateGasMeterRequest;
 import com.example.energier.server.model.request.CreateGasReadingRequest;
@@ -46,7 +48,7 @@ public class GasController {
     @PostMapping("/groups")
     public ResponseEntity<GasGroupResponse> createGroup(
             Authentication authentication,
-            @RequestBody CreateGasGroupRequest request
+            @Valid @RequestBody CreateGasGroupRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -89,7 +91,7 @@ public class GasController {
     @PostMapping
     public ResponseEntity<GasMeterResponse> create(
             Authentication authentication,
-            @RequestBody CreateGasMeterRequest request
+            @Valid @RequestBody CreateGasMeterRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -100,7 +102,7 @@ public class GasController {
     public ResponseEntity<GasMeterResponse> update(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody UpdateGasMeterRequest request
+            @Valid @RequestBody UpdateGasMeterRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(gasService.update(companyId, id, request));
@@ -139,7 +141,7 @@ public class GasController {
     public ResponseEntity<GasMeterResponse> addReading(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody CreateGasReadingRequest request
+            @Valid @RequestBody CreateGasReadingRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(gasService.addReading(companyId, id, request));
@@ -161,7 +163,7 @@ public class GasController {
             Authentication authentication,
             @PathVariable Integer id,
             @PathVariable Long readingId,
-            @RequestBody UpdateGasReadingRequest request
+            @Valid @RequestBody UpdateGasReadingRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(gasService.updateReading(companyId, id, readingId, request));
@@ -171,7 +173,7 @@ public class GasController {
     public ResponseEntity<GasGroupResponse> updateGroup(
             Authentication authentication,
             @PathVariable Integer id,
-            @RequestBody UpdateGasGroupRequest request
+            @Valid @RequestBody UpdateGasGroupRequest request
     ) {
         Integer companyId = companyService.requireCompanyId(authentication.getName());
         return ResponseEntity.ok(gasService.updateGroup(companyId, id, request));
